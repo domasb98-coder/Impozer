@@ -411,7 +411,36 @@ async function run() {
       `dialogs=${resetDialogs.length}, pdfPages=${postReset.pdfPagesLen}, slots=${postReset.slotsLen}, counter="${postReset.counterText}"`
     );
 
-    // 5. Console & page errors
+    // 5. Alpha contour unit test (transparent circle + opaque off-white background circle)
+    const contourCheck = await page.evaluate(() => {
+      if (typeof window.traceAlphaContour !== 'function') return { ok: false, reason: 'missing traceAlphaContour' };
+      const runShape = (bgFill) => {
+        const c = document.createElement('canvas');
+        c.width = 200; c.height = 200;
+        const cx = c.getContext('2d');
+        if (bgFill) {
+          cx.fillStyle = bgFill;
+          cx.fillRect(0, 0, 200, 200);
+        }
+        cx.fillStyle = '#e11d48';
+        cx.beginPath();
+        cx.arc(100, 100, 55, 0, Math.PI * 2);
+        cx.fill();
+        const pts = window.traceAlphaContour(c, { page: 1, offsetMm: 2, widthMm: 50, heightMm: 50 });
+        return pts ? { len: pts.length, hasBezier: Array.isArray(pts.bezierSegments) && pts.bezierSegments.length > 8 } : null;
+      };
+      const tRes = runShape(null);
+      const wRes = runShape('#faf9f6');
+      const ok = Boolean(tRes && tRes.len > 8 && tRes.hasBezier && wRes && wRes.len > 8 && wRes.hasBezier);
+      return { ok, tLen: tRes?.len || 0, wLen: wRes?.len || 0 };
+    });
+    record(
+      'Alpha Contour Shape',
+      contourCheck.ok,
+      `transparentPts=${contourCheck.tLen}, opaqueWhitePts=${contourCheck.wLen}`
+    );
+
+    // 6. Console & page errors
     record(
       'Console & Runtime Errors',
       pageErrors.length === 0 && consoleErrors.length === 0,

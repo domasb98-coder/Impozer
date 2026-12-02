@@ -5132,16 +5132,32 @@ window.traceAlphaContour = function(imgOrCanvas, threshold = 20) {
 const traceAlphaContour = window.traceAlphaContour;
 
 // 2. STORE & CACHE NORM-POINTS PER PRODUCT:
-window.updateCachedAlphaContour = function(imgOrCanvas) {
+window.updateCachedAlphaContour = function(imgOrCanvas, pageNum = 1) {
   if (!imgOrCanvas) return;
-  const pageMeta = (State.pdfPages && State.pdfPages[0]) || null;
+  const pageMeta = (State.pdfPages || []).find(p => p.pageNumber === pageNum) || (State.pdfPages && State.pdfPages[0]) || null;
+  const offsetMm = Number(State.cutOffsetMm ?? 2) || 0;
+  const widthMm = Number(pageMeta?.widthMm ?? State.sourcePageWidth ?? 100) || 100;
+  const heightMm = Number(pageMeta?.heightMm ?? State.sourcePageHeight ?? 100) || 100;
+  const cropKey = pageMeta?.clipBoxPt
+    ? `${pageMeta.clipBoxPt.left.toFixed(1)},${pageMeta.clipBoxPt.bottom.toFixed(1)},${pageMeta.clipBoxPt.right.toFixed(1)},${pageMeta.clipBoxPt.top.toFixed(1)}`
+    : 'none';
+  const traceKey = `p${pageNum}_${cropKey}_${offsetMm.toFixed(2)}_${widthMm.toFixed(1)}x${heightMm.toFixed(1)}`;
+  if (state._lastContourKey === traceKey && state.cachedContourPoints && state.cachedContourPoints.length >= 3) {
+    return state.cachedContourPoints;
+  }
   const pts = window.traceAlphaContour(imgOrCanvas, {
-    offsetMm: Number(State.cutOffsetMm ?? 2) || 0,
-    widthMm: Number(pageMeta?.widthMm ?? State.sourcePageWidth ?? 100) || 100,
-    heightMm: Number(pageMeta?.heightMm ?? State.sourcePageHeight ?? 100) || 100
+    page: pageNum,
+    offsetMm,
+    widthMm,
+    heightMm
   });
   state.cachedContourPoints = pts;
   State.cachedContourPoints = pts;
+  state._lastContourKey = traceKey;
+  if (typeof renderImpositionCanvas === 'function') {
+    requestAnimationFrame(renderImpositionCanvas);
+  }
+  return pts;
 };
 
 // 3. DRAW ALPHA CUTCONTOUR IN CANVAS:
@@ -5754,6 +5770,7 @@ async function _executeRenderPdfPage(pageNum) {
     offscreen.width = Math.max(1, Math.round(viewport.width));
     offscreen.height = Math.max(1, Math.round(viewport.height));
     const ctx = offscreen.getContext('2d');
+    ctx.clearRect(0, 0, offscreen.width, offscreen.height);
     await page.render({ canvasContext: ctx, viewport, background: 'rgba(0,0,0,0)' }).promise;
 
     let finalCanvas = offscreen;
@@ -10834,7 +10851,7 @@ window.getCanvasPoint = window.getSheetCoords;
 window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
   if (!imgOrCanvas) return null;
 
-  return safeRun(() => {
+  try {
     const rawW = imgOrCanvas.naturalWidth || imgOrCanvas.videoWidth || imgOrCanvas.width || 0;
     const rawH = imgOrCanvas.naturalHeight || imgOrCanvas.videoHeight || imgOrCanvas.height || 0;
     if (!rawW || !rawH) return null;
@@ -10860,29 +10877,32 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
     tCtx.clearRect(0, 0, pw, ph);
     tCtx.drawImage(imgOrCanvas, pad, pad, w, h);
 
-    let data;
-    try {
-      data = tCtx.getImageData(0, 0, pw, ph).data;
-    } catch (corsErr) {
-      console.warn("Alpha nuskaitymas blokuojamas CORS politikos, taikomas stačiakampis:", corsErr);
-      return null;
-    }
+    const data = tCtx.getImageData(0, 0, pw, ph).data;
 
-    // 1. Smart Foreground Mask (alpha > 10, with opaque-white corner flood-fill fallback)
+    // 1. Smart Foreground Mask (alpha > 10, with opaque corner color-distance <= 18 flood-fill fallback)
     const total = pw * ph;
     const mask = new Uint8Array(total);
-    const isNearWhiteOpaque = (idx4) =>
-      data[idx4 + 3] > 245 && data[idx4] > 245 && data[idx4 + 1] > 245 && data[idx4 + 2] > 245;
-
     const corners = [
       (pad * pw + pad) * 4,
       (pad * pw + (pad + w - 1)) * 4,
       ((pad + h - 1) * pw + pad) * 4,
       ((pad + h - 1) * pw + (pad + w - 1)) * 4
     ];
-    const allCornersOpaqueWhite = corners.every(isNearWhiteOpaque);
+    const allCornersOpaque = corners.every(c4 => data[c4 + 3] > 240);
 
-    if (allCornersOpaqueWhite) {
+    if (allCornersOpaque) {
+      const bgR = Math.round((data[corners[0]] + data[corners[1]] + data[corners[2]] + data[corners[3]]) / 4);
+      const bgG = Math.round((data[corners[0] + 1] + data[corners[1] + 1] + data[corners[2] + 1] + data[corners[3] + 1]) / 4);
+      const bgB = Math.round((data[corners[0] + 2] + data[corners[1] + 2] + data[corners[2] + 2] + data[corners[3] + 2]) / 4);
+      const isBgPixel = (idx4) => {
+        if (data[idx4 + 3] <= 10) return true;
+        if (data[idx4 + 3] <= 240) return false;
+        const dr = data[idx4] - bgR;
+        const dg = data[idx4 + 1] - bgG;
+        const db = data[idx4 + 2] - bgB;
+        return Math.sqrt(dr * dr + dg * dg + db * db) <= 18;
+      };
+
       for (let i = 0; i < total; i++) {
         if (data[i * 4 + 3] > 10) mask[i] = 1;
       }
@@ -10904,13 +10924,10 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
         ];
         for (let k = 0; k < 4; k++) {
           const n = nbs[k];
-          if (n >= 0 && !visitedBg[n]) {
-            const n4 = n * 4;
-            if (data[n4 + 3] <= 10 || isNearWhiteOpaque(n4)) {
-              visitedBg[n] = 1;
-              mask[n] = 0;
-              queue[tail++] = n;
-            }
+          if (n >= 0 && !visitedBg[n] && isBgPixel(n * 4)) {
+            visitedBg[n] = 1;
+            mask[n] = 0;
+            queue[tail++] = n;
           }
         }
       }
@@ -10919,6 +10936,9 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
         if (data[i * 4 + 3] > 10) mask[i] = 1;
       }
     }
+
+    let fgPixels = 0;
+    for (let i = 0; i < total; i++) if (mask[i]) fgPixels++;
 
     // 2. Exact 2D Euclidean Distance Transform (Felzenszwalb-Huttenlocher 2-pass)
     const INF = 1e12;
@@ -11020,7 +11040,7 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
       for (let x = 0; x < pw - 1; x++) {
         if (offsetMask[y * pw + x] === 1) {
           startX = Math.max(0, x - 1);
-          startY = y;
+          startY = Math.max(0, y - 1);
           break outerFind;
         }
       }
@@ -11043,12 +11063,12 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
       rawPts.push({ x: cx + 0.5, y: cy + 0.5 });
 
       let nextDir = 0;
-      if (code === 1 || code === 5 || code === 13) nextDir = 3;
-      else if (code === 8 || code === 10 || code === 11) nextDir = 1;
-      else if (code === 4 || code === 12 || code === 14) nextDir = 0;
-      else if (code === 2 || code === 3 || code === 7) nextDir = 2;
-      else if (code === 6) nextDir = (prevStep === 3) ? 2 : 0;
-      else if (code === 9) nextDir = (prevStep === 0) ? 1 : 3;
+      if (code === 1 || code === 9 || code === 13) nextDir = 1; // Down
+      else if (code === 2 || code === 3 || code === 11) nextDir = 0; // Right
+      else if (code === 4 || code === 6 || code === 7) nextDir = 3; // Up
+      else if (code === 8 || code === 12 || code === 14) nextDir = 2; // Left
+      else if (code === 5) nextDir = (prevStep === 0) ? 3 : 1;
+      else if (code === 10) nextDir = (prevStep === 1) ? 0 : 2;
 
       cx += msDirs[nextDir][0];
       cy += msDirs[nextDir][1];
@@ -11107,8 +11127,19 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
       });
     }
     normPts.bezierSegments = bezierSegments;
+    console.debug('[Contour]', {
+      page: (opts && opts.page) || 1,
+      w,
+      h,
+      fgPixels,
+      totalPixels: w * h,
+      contourPoints: normPts.length
+    });
     return normPts;
-  }, null, 'traceAlphaContour');
+  } catch (err) {
+    console.error('[Contour] traceAlphaContour error:', err);
+    return null;
+  }
 };
 
 /* ==========================================================================
