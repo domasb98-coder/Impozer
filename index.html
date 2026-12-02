@@ -106,18 +106,57 @@
       position: relative;
     }
     .unit-mm input[type="number"] {
-      padding-right: 24px !important;
+      padding-right: 28px !important;
     }
     .unit-mm::after {
       content: 'mm';
       position: absolute;
-      right: 6px;
-      bottom: 5px;
+      right: 7px;
+      bottom: 6px;
       font-size: 9px;
       font-family: 'JetBrains Mono', monospace;
       color: #6b7280;
       pointer-events: none;
       line-height: 1;
+    }
+
+    /* Sleek floating zoom bar & thin subtle range slider */
+    #floatingViewportControls {
+      height: 30px;
+      background: rgba(24, 24, 24, 0.88) !important;
+      backdrop-filter: blur(6px) !important;
+      -webkit-backdrop-filter: blur(6px) !important;
+      border: 1px solid #333333 !important;
+      border-radius: 4px !important;
+    }
+    #zoomSlider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 2px;
+      background: #3e3e42;
+      border-radius: 1px;
+      outline: none;
+    }
+    #zoomSlider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #9ca3af;
+      border: 1px solid #e5e5e5;
+      cursor: pointer;
+    }
+    #zoomSlider::-webkit-slider-thumb:hover {
+      background: #e5e5e5;
+    }
+    #zoomSlider::-moz-range-thumb {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #9ca3af;
+      border: 1px solid #e5e5e5;
+      cursor: pointer;
     }
 
     /* Neutralize gradients, glassmorphism, pills, and glows */
@@ -144,17 +183,12 @@
     .bg-emerald-600:hover {
       background-color: #333333 !important;
     }
-    .backdrop-blur,
-    .backdrop-blur-sm {
-      backdrop-filter: none !important;
-      -webkit-backdrop-filter: none !important;
-    }
     .pp-section {
-      border-top: 1px solid var(--pp-border);
-      padding: 8px 10px;
+      border-bottom: 1px solid var(--pp-border);
+      padding: 12px;
     }
-    .pp-section:first-child {
-      border-top: none;
+    .pp-section:last-child {
+      border-bottom: none;
     }
     .pp-section-title {
       font-size: 10px;
@@ -167,7 +201,7 @@
       font-size: 10px;
       color: var(--pp-muted);
       display: block;
-      margin-bottom: 2px;
+      margin-bottom: 3px;
       line-height: 1.2;
     }
     .pp-icon {
@@ -185,9 +219,8 @@
     body.layout-desktop #mainWorkspace { flex-direction: row !important; }
     body.layout-desktop #previewArea { height: 100% !important; flex: 1 1 0% !important; min-width: 400px !important; width: auto !important; border-bottom-width: 0px !important; border-right: 1px solid var(--pp-border) !important; background-color: var(--pp-bg-canvas) !important; }
     body.layout-desktop #settingsArea { height: 100% !important; width: 276px !important; max-width: 280px !important; min-width: 260px !important; flex-shrink: 0 !important; display: flex !important; background-color: var(--pp-bg-panel) !important; border-left: 1px solid var(--pp-border) !important; }
-    @media (min-width: 1024px) {
-      body.layout-desktop #mobileSubToolbar { display: none !important; }
-    }
+    body.layout-desktop #mobileSubToolbar { display: none !important; }
+    body.layout-mobile .top-bar .dup-top-controls { display: none !important; }
 
     /* Mobile Views */
     body.layout-mobile #mainWorkspace { flex-direction: column !important; }
@@ -220,27 +253,31 @@
   <!-- Pranešimų (Toast) konteineris -->
   <div id="toastContainer" class="fixed top-3 right-3 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
-  <!-- Mobilioji papildoma įrankių juosta -->
-  <div id="mobileSubToolbar" class="flex items-center justify-between bg-[#1e1e1e] border-b border-[#333333] px-2 py-1 z-20 text-[11px] shrink-0 gap-1.5 overflow-x-auto">
+  <!-- Mobilioji papildoma įrankių juosta (36px) -->
+  <div id="mobileSubToolbar" class="h-[36px] flex items-center justify-between bg-[#1e1e1e] border-b border-[#333333] px-2 z-20 text-[11px] shrink-0 gap-1.5 overflow-x-auto">
     <div class="flex items-center gap-1.5 font-mono text-[10px] text-[#9ca3af] shrink-0">
       <svg class="pp-icon text-[#9ca3af]" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
       <span id="mobileDocInfo" class="font-semibold text-[#e5e5e5]">16 psl. (A5)</span>
     </div>
     <div class="flex items-center gap-1.5 shrink-0">
-      <div class="flex items-center bg-[#141414] p-0.5 rounded-[3px] border border-[#3e3e42] font-medium">
-        <button id="tabBtnPreview" data-i18n="tab_preview" class="px-2 py-0.5 rounded-[2px] text-[#9ca3af] hover:text-[#e5e5e5] transition">Peržiūra</button>
-        <button id="tabBtnSplit" data-i18n="tab_split" class="px-2 py-0.5 rounded-[2px] bg-[#d97706] text-[#111111] font-semibold transition">Abu</button>
-        <button id="tabBtnSettings" data-i18n="tab_settings" class="px-2 py-0.5 rounded-[2px] text-[#9ca3af] hover:text-[#e5e5e5] transition">Nustatymai</button>
+      <div class="flex items-center bg-[#141414] p-0.5 rounded-[3px] border border-[#3e3e42] font-medium h-[24px]">
+        <button id="tabBtnPreview" data-i18n="tab_preview" class="px-2 h-full rounded-[2px] text-[#9ca3af] hover:text-[#e5e5e5] transition">Peržiūra</button>
+        <button id="tabBtnSplit" data-i18n="tab_split" class="px-2 h-full rounded-[2px] bg-[#d97706] text-[#111111] font-semibold transition">Abu</button>
+        <button id="tabBtnSettings" data-i18n="tab_settings" class="px-2 h-full rounded-[2px] text-[#9ca3af] hover:text-[#e5e5e5] transition">Nustatymai</button>
       </div>
+
+      <div class="w-px h-4 bg-[#333333] shrink-0"></div>
 
       <!-- Kalbos perjungiklis (LT / EN) mobilioje juostoje -->
-      <div class="flex items-center bg-[#141414] p-0.5 rounded-[3px] border border-[#3e3e42] shrink-0">
-        <button id="btnLangLtMobile" class="px-2 py-0.5 rounded-[2px] text-[10px] font-bold font-mono transition bg-amber-500 text-zinc-950 cursor-pointer">LT</button>
-        <button id="btnLangEnMobile" class="px-2 py-0.5 rounded-[2px] text-[10px] font-bold font-mono transition text-[#9ca3af] hover:text-[#e5e5e5] cursor-pointer">EN</button>
+      <div class="flex items-center bg-[#141414] p-0.5 rounded-[3px] border border-[#3e3e42] shrink-0 h-[24px]">
+        <button id="btnLangLtMobile" class="px-2 h-full rounded-[2px] text-[10px] font-bold font-mono transition bg-amber-500 text-zinc-950 cursor-pointer">LT</button>
+        <button id="btnLangEnMobile" class="px-2 h-full rounded-[2px] text-[10px] font-bold font-mono transition text-[#9ca3af] hover:text-[#e5e5e5] cursor-pointer">EN</button>
       </div>
 
+      <div class="w-px h-4 bg-[#333333] shrink-0"></div>
+
       <!-- PC / Mobilaus rodinio jungiklis mobilioje juostoje -->
-      <button id="btnLayoutToggleMobile" class="layout-toggle-btn flex items-center gap-1 px-2 py-0.5 bg-[#252526] hover:bg-[#333333] text-[#e5e5e5] border border-[#3e3e42] rounded-[3px] transition text-[10px] font-semibold font-mono cursor-pointer shrink-0" title="Perjungti tarp PC ir Mobilaus rodinio">
+      <button id="btnLayoutToggleMobile" class="layout-toggle-btn h-[24px] flex items-center gap-1 px-2 bg-[#252526] hover:bg-[#333333] text-[#e5e5e5] border border-[#3e3e42] rounded-[3px] transition text-[10px] font-semibold font-mono cursor-pointer shrink-0" title="Perjungti tarp PC ir Mobilaus rodinio">
         <svg class="layout-toggle-icon pp-icon" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
         <span class="layout-toggle-label">PC</span>
       </button>
@@ -253,12 +290,12 @@
     <!-- PERŽIŪROS ERDVĖ (Canvas drobė) -->
     <main id="previewArea" class="flex-1 flex flex-col overflow-hidden bg-[#141414] relative border-r border-[#333333] shrink-0">
       
-      <!-- Viršutinė lanko valdymo ir mastelio juosta (38px compact toolbar) -->
-      <div class="top-bar h-[38px] bg-[#1e1e1e] border-b border-[#333333] px-2 flex items-center justify-between gap-1.5 overflow-hidden shrink-0 text-xs z-10">
+      <!-- Viršutinė lanko valdymo juosta (36px compact toolbar) -->
+      <div class="top-bar h-[36px] bg-[#1e1e1e] border-b border-[#333333] px-2 flex items-center justify-between gap-2 overflow-hidden shrink-0 text-xs z-10">
         
         <div class="flex items-center gap-1.5 shrink-0">
           <!-- Lankų navigacija -->
-          <div class="flex items-center bg-[#141414] border border-[#3e3e42] rounded-[3px] overflow-hidden h-[26px]">
+          <div class="flex items-center bg-[#141414] border border-[#3e3e42] rounded-[3px] overflow-hidden h-[24px]">
             <button id="btnPrevSheet" data-action="prev-sheet" class="btn-prev-sheet px-1.5 h-full text-[#9ca3af] hover:bg-[#252526] hover:text-[#e5e5e5] transition cursor-pointer flex items-center" title="Ankstesnis lankas">
               <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
             </button>
@@ -268,34 +305,42 @@
             </button>
           </div>
 
+          <div class="w-px h-4 bg-[#333333] shrink-0"></div>
+
           <!-- Automatinis vartymas -->
-          <button id="btnAutoPlay" class="h-[26px] flex items-center gap-1 px-2 bg-[#252526] hover:bg-[#333333] text-[#e5e5e5] border border-[#3e3e42] rounded-[3px] transition text-[11px] font-medium cursor-pointer" title="Automatinis peržiūros vartymas">
+          <button id="btnAutoPlay" class="h-[24px] flex items-center gap-1 px-2 bg-[#252526] hover:bg-[#333333] text-[#e5e5e5] border border-[#3e3e42] rounded-[3px] transition text-[11px] font-medium cursor-pointer" title="Automatinis peržiūros vartymas">
             <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
             <span class="hidden sm:inline">Auto</span>
           </button>
 
+          <div class="w-px h-4 bg-[#333333] shrink-0"></div>
+
           <!-- Priekis / Nugara perjungimas -->
-          <div class="flex items-center bg-[#141414] p-0.5 rounded-[3px] border border-[#3e3e42] gap-0.5 h-[26px]">
+          <div class="flex items-center bg-[#141414] p-0.5 rounded-[3px] border border-[#3e3e42] gap-0.5 h-[24px]">
             <button id="btnSideFront" data-i18n="front" class="px-2 h-full rounded-[2px] font-semibold text-[11px] bg-[#d97706] text-[#111111] cursor-pointer transition">Priekis</button>
             <button id="btnSideBack" data-i18n="back" class="px-2 h-full rounded-[2px] font-medium text-[11px] text-[#9ca3af] hover:text-[#e5e5e5] cursor-pointer transition">Nugara</button>
           </div>
 
+          <div class="w-px h-4 bg-[#333333] shrink-0"></div>
+
           <!-- Kirtimo lanko peržiūra (Print & Cut) -->
-          <button id="btnToggleCutView" class="h-[26px] px-2 bg-[#252526] hover:bg-[#333333] text-[#9ca3af] hover:text-[#e5e5e5] border border-[#3e3e42] rounded-[3px] transition text-[11px] font-medium flex items-center gap-1 cursor-pointer" title="Perjungti tarp spaudos ir kirtimo lanko peržiūros">
+          <button id="btnToggleCutView" class="h-[24px] px-2 bg-[#252526] hover:bg-[#333333] text-[#9ca3af] hover:text-[#e5e5e5] border border-[#3e3e42] rounded-[3px] transition text-[11px] font-medium flex items-center gap-1 cursor-pointer" title="Perjungti tarp spaudos ir kirtimo lanko peržiūros">
             <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
             <span id="labelCutView">Kirtimas</span>
           </button>
         </div>
 
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="dup-top-controls flex items-center gap-1.5 shrink-0">
           <!-- Kalbos perjungiklis (LT / EN) -->
-          <div class="flex items-center bg-[#141414] p-0.5 rounded-[3px] border border-[#3e3e42] shrink-0 gap-0.5 h-[26px]">
+          <div class="flex items-center bg-[#141414] p-0.5 rounded-[3px] border border-[#3e3e42] shrink-0 gap-0.5 h-[24px]">
             <button id="btnLangLt" class="px-1.5 h-full rounded-[2px] text-[10px] font-bold font-mono transition bg-amber-500 text-zinc-950 cursor-pointer">LT</button>
             <button id="btnLangEn" class="px-1.5 h-full rounded-[2px] text-[10px] font-bold font-mono transition text-[#9ca3af] hover:text-[#e5e5e5] cursor-pointer">EN</button>
           </div>
 
+          <div class="w-px h-4 bg-[#333333] shrink-0"></div>
+
           <!-- PC / Mobilaus išdėstymo jungiklis -->
-          <button id="btnLayoutToggle" class="layout-toggle-btn h-[26px] flex items-center gap-1 px-2 bg-[#252526] hover:bg-[#333333] text-[#e5e5e5] border border-[#3e3e42] rounded-[3px] transition text-[10px] font-semibold font-mono cursor-pointer shrink-0" title="Perjungti tarp PC ir Mobilaus rodinio">
+          <button id="btnLayoutToggle" class="layout-toggle-btn h-[24px] flex items-center gap-1 px-2 bg-[#252526] hover:bg-[#333333] text-[#e5e5e5] border border-[#3e3e42] rounded-[3px] transition text-[10px] font-semibold font-mono cursor-pointer shrink-0" title="Perjungti tarp PC ir Mobilaus rodinio">
             <svg class="layout-toggle-icon pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
             <span class="layout-toggle-label" id="layoutToggleLabel">PC</span>
           </button>
@@ -323,26 +368,26 @@
       <div id="viewportContainer" class="flex-1 relative overflow-hidden checkerboard-pattern flex items-center justify-center cursor-grab select-none">
         <canvas id="impositionCanvas" class="sheet-drop-shadow" style="transform-origin: 0 0;"></canvas>
         
-        <!-- Plaukiojantys mastelio ir centravimo mygtukai -->
-        <div id="floatingViewportControls" class="absolute bottom-2 right-2 z-20 flex items-center bg-[#1e1e1e] border border-[#3e3e42] rounded-[3px] p-1 text-xs gap-1 pointer-events-auto">
-          <button id="btnZoomOutFloat" class="w-6 h-6 flex items-center justify-center text-[#9ca3af] hover:text-[#e5e5e5] hover:bg-[#252526] rounded-[2px] transition cursor-pointer" title="Nutolinti">
+        <!-- Plaukiojantys mastelio ir centravimo mygtukai (sleek 30px zoom bar) -->
+        <div id="floatingViewportControls" class="absolute bottom-2.5 right-2.5 z-20 flex items-center px-1.5 text-xs gap-1.5 pointer-events-auto">
+          <button id="btnZoomOutFloat" class="w-5 h-5 flex items-center justify-center text-[#9ca3af] hover:text-[#e5e5e5] hover:bg-white/5 rounded-[2px] transition cursor-pointer" title="Nutolinti">
             <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/></svg>
           </button>
           
-          <input type="range" id="zoomSlider" min="5" max="1500" value="92" step="1" class="w-16 sm:w-24 accent-[#d97706] h-1 bg-[#333333] rounded-[2px] cursor-pointer" title="Zoom mastelis">
+          <input type="range" id="zoomSlider" min="5" max="1500" value="92" step="1" class="w-20 sm:w-24 cursor-pointer" title="Zoom mastelis">
           
-          <button id="btnZoomInFloat" class="w-6 h-6 flex items-center justify-center text-[#9ca3af] hover:text-[#e5e5e5] hover:bg-[#252526] rounded-[2px] transition cursor-pointer" title="Priartinti">
+          <button id="btnZoomInFloat" class="w-5 h-5 flex items-center justify-center text-[#9ca3af] hover:text-[#e5e5e5] hover:bg-white/5 rounded-[2px] transition cursor-pointer" title="Priartinti">
             <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
           </button>
 
           <div class="h-3.5 w-px bg-[#333333] mx-0.5"></div>
 
-          <button id="btnZoomFitFloat" class="px-1.5 py-0.5 text-[10px] font-semibold text-[#e5e5e5] hover:bg-[#252526] rounded-[2px] transition cursor-pointer" title="Pritaikyti langui">Fit</button>
-          <button id="btnZoom100Float" class="px-1.5 py-0.5 text-[10px] font-mono text-[#9ca3af] hover:text-[#e5e5e5] hover:bg-[#252526] rounded-[2px] transition cursor-pointer" title="100% mastelis">100%</button>
-          <button id="btnZoomResetPan" class="w-6 h-6 flex items-center justify-center text-[#9ca3af] hover:text-[#e5e5e5] hover:bg-[#252526] rounded-[2px] transition cursor-pointer" title="Centruoti lanką">
+          <button id="btnZoomFitFloat" class="px-1.5 py-0.5 text-[10px] font-semibold text-[#e5e5e5] hover:bg-white/5 rounded-[2px] transition cursor-pointer" title="Pritaikyti langui">Fit</button>
+          <button id="btnZoom100Float" class="px-1.5 py-0.5 text-[10px] font-mono text-[#9ca3af] hover:text-[#e5e5e5] hover:bg-white/5 rounded-[2px] transition cursor-pointer" title="100% mastelis">100%</button>
+          <button id="btnZoomResetPan" class="w-5 h-5 flex items-center justify-center text-[#9ca3af] hover:text-[#e5e5e5] hover:bg-white/5 rounded-[2px] transition cursor-pointer" title="Centruoti lanką">
             <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
           </button>
-          <button id="btnRotateView" class="w-6 h-6 flex items-center justify-center text-[#9ca3af] hover:text-[#e5e5e5] hover:bg-[#252526] rounded-[2px] transition cursor-pointer" title="Pasukti vaizdą (90°)">
+          <button id="btnRotateView" class="w-5 h-5 flex items-center justify-center text-[#9ca3af] hover:text-[#e5e5e5] hover:bg-white/5 rounded-[2px] transition cursor-pointer" title="Pasukti vaizdą (90°)">
             <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg>
           </button>
         </div>
@@ -373,33 +418,33 @@
     <!-- NUSTATYMŲ ŠONINIS SKYDELIS (SLIM 276px INDUSTRIAL INSPECTOR) -->
     <aside id="settingsArea" class="w-full bg-[#1e1e1e] border-l border-[#333333] flex flex-col shrink-0 overflow-hidden z-10">
       
-      <!-- 1. COMPACT TOP ACTION BAR -->
-      <div class="p-1.5 bg-[#1e1e1e] border-b border-[#333333] space-y-1.5 shrink-0 z-20 text-xs">
-        <div class="grid grid-cols-4 gap-1">
-          <button id="btnOpenPdf" class="h-7 flex items-center justify-center gap-1 px-1.5 bg-[#252526] hover:bg-[#333333] text-[#e5e5e5] border border-[#3e3e42] rounded-[3px] text-[11px] font-medium transition cursor-pointer" title="Atidaryti PDF arba PNG/JPEG failą">
+      <!-- 1. 2x2 ACTION BAR (zero truncation) -->
+      <div class="p-3 bg-[#1e1e1e] border-b border-[#333333] space-y-2 shrink-0 z-20 text-xs">
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="btnOpenPdf" class="h-[28px] flex items-center justify-center gap-1.5 px-2 bg-[#252526] hover:bg-[#323236] text-[#e5e5e5] border border-[#4b5563] rounded-[3px] text-[11px] font-medium transition cursor-pointer whitespace-nowrap" title="Atidaryti PDF arba PNG/JPEG failą">
             <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-            <span data-i18n="open" class="truncate">Atidaryti</span>
+            <span data-i18n="open">Atidaryti</span>
           </button>
 
-          <button id="btnSavePdf" class="h-7 flex items-center justify-center gap-1 px-1.5 bg-[#d97706] hover:bg-[#b45309] text-[#111111] border border-[#d97706] rounded-[3px] text-[11px] font-bold transition cursor-pointer" title="Išsaugoti spaudos PDF">
+          <button id="btnSavePdf" class="h-[28px] flex items-center justify-center gap-1.5 px-2 bg-[#d97706] hover:bg-[#b45309] text-[#111111] border border-[#d97706] rounded-[3px] text-[11px] font-semibold transition cursor-pointer whitespace-nowrap" title="Išsaugoti spaudos PDF">
             <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <span data-i18n="export" class="truncate">Eksportas</span>
+            <span data-i18n="export">Eksportuoti</span>
           </button>
 
-          <button id="btnSampleDoc" class="h-7 px-1.5 bg-[#252526] hover:bg-[#333333] text-[#e5e5e5] border border-[#3e3e42] rounded-[3px] text-[11px] font-medium transition cursor-pointer flex items-center justify-center gap-1" title="Sugeneruoti 16 psl. pavyzdinį leidinį">
+          <button id="btnSampleDoc" class="h-[26px] flex items-center justify-center gap-1.5 px-2 bg-transparent hover:bg-[#252526] text-[#9ca3af] hover:text-[#e5e5e5] border border-[#333333] rounded-[3px] text-[11px] font-medium transition cursor-pointer whitespace-nowrap" title="Sugeneruoti 16 psl. pavyzdinį leidinį">
             <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
             <span>Demo</span>
           </button>
 
           <button id="btnResetAll" type="button" 
-                  class="h-7 flex items-center justify-center gap-1 px-1.5 text-[11px] font-medium text-[#e5e5e5] bg-[#252526] hover:bg-[#333333] border border-[#3e3e42] rounded-[3px] transition-colors cursor-pointer"
+                  class="h-[26px] flex items-center justify-center gap-1.5 px-2 text-[11px] font-medium text-[#9ca3af] hover:text-[#e5e5e5] bg-transparent hover:bg-[#252526] border border-[#333333] rounded-[3px] transition-colors cursor-pointer whitespace-nowrap"
                   title="Atstatyti visus nustatymus į pradinius (Reset)">
             <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
             <span>Reset</span>
           </button>
         </div>
 
-        <button type="button" onclick="document.getElementById('sidebarPagesSection')?.classList.toggle('hidden')" class="w-full h-[24px] px-2 bg-[#141414] hover:bg-[#252526] border border-[#333333] rounded-[3px] text-[10px] font-mono text-[#9ca3af] hover:text-[#e5e5e5] flex items-center justify-between gap-1.5 cursor-pointer" title="Rodyti / slėpti dokumento puslapių sąrašą">
+        <button type="button" onclick="document.getElementById('sidebarPagesSection')?.classList.toggle('hidden')" class="w-full h-[26px] px-2 bg-[#141414] hover:bg-[#252526] border border-[#333333] rounded-[3px] text-[11px] font-mono text-[#9ca3af] hover:text-[#e5e5e5] flex items-center justify-between gap-1.5 cursor-pointer" title="Rodyti / slėpti dokumento puslapių sąrašą">
           <span class="flex items-center gap-1.5 truncate">
             <svg class="pp-icon w-3.5 h-3.5 text-[#9ca3af]" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
             <span id="sidebarFileStatus" class="truncate text-[#e5e5e5]">16 psl. (A5)</span>
@@ -409,7 +454,7 @@
       </div>
 
       <!-- Collapsible Dokumento Puslapių Sąrašas (kept in DOM, toggled via file badge) -->
-      <div id="sidebarPagesSection" class="hidden px-2.5 py-2 border-b border-[#333333] bg-[#141414] space-y-1.5 shrink-0">
+      <div id="sidebarPagesSection" class="hidden px-3 py-2 border-b border-[#333333] bg-[#141414] space-y-1.5 shrink-0">
         <div class="flex items-center justify-between">
           <span class="pp-section-title font-mono flex items-center gap-1.5">
             <svg class="fa-file-lines pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> Puslapių Sąrašas
@@ -419,8 +464,8 @@
         <div id="sidebarPageListContainer" class="flex flex-col gap-1 max-h-28 overflow-y-auto custom-scrollbar pr-0.5"></div>
       </div>
 
-      <!-- 2. COMPACT PRESETS & AI COMMAND STRIP -->
-      <div class="p-2 border-b border-[#333333] bg-[#1e1e1e] space-y-1.5 shrink-0">
+      <!-- 2. COMPACT PRESETS & QUICK COMMAND -->
+      <div class="p-3 border-b border-[#333333] bg-[#1e1e1e] space-y-2 shrink-0">
         <!-- Row 1: Presets -->
         <div class="flex items-center gap-1">
           <svg class="fa-bookmark pp-icon w-3.5 h-3.5 text-[#9ca3af]" viewBox="0 0 24 24" title="Gatavi Šablonai"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
@@ -448,24 +493,31 @@
           <button class="preset-filter-btn" data-filter="offset" data-i18n="filter_offset">Ofsetas</button>
           <button class="preset-filter-btn" data-filter="custom" data-i18n="filter_custom">Mano</button>
         </div>
-        <div id="presetDescription" class="hidden"></div>
+        <div id="presetDescription" class="hidden text-[11px] leading-[1.35] text-[#8a8a8e] bg-[#141414] border border-[#333333] rounded-[3px] px-2 py-1.5"></div>
         <div id="presetsListContainer" class="hidden"></div>
 
-        <!-- Row 2: Quick Command / AI Impozitorius -->
-        <div class="flex items-center gap-1">
-          <svg class="fa-terminal pp-icon w-3.5 h-3.5 text-[#9ca3af]" viewBox="0 0 24 24" title="Greita Komanda"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-          <input type="text" id="inputAiPrompt" placeholder="90x50 SRA3 autofit..." class="flex-1 h-[26px] bg-[#141414] border border-[#3e3e42] rounded-[3px] px-2 text-[11px] text-[#e5e5e5] focus:outline-none">
-          <button id="btnRunAiPrompt" type="button" class="h-[26px] px-2 bg-[#252526] hover:bg-[#333333] text-[#e5e5e5] border border-[#3e3e42] font-semibold text-[10px] rounded-[3px] cursor-pointer transition shrink-0 flex items-center gap-1" title="Vykdyti greitąją komandą">
-            <span>Vykdyti</span>
+        <!-- Row 2: Compact Quick Command Accordion (12px single-line trigger) -->
+        <div class="space-y-1.5 pt-0.5">
+          <button type="button" onclick="document.getElementById('quickCmdBody')?.classList.toggle('hidden')" class="w-full h-[24px] flex items-center justify-between text-[12px] leading-none font-medium text-[#9ca3af] hover:text-[#e5e5e5] cursor-pointer">
+            <span class="flex items-center gap-1.5 text-[12px] font-medium">
+              <svg class="fa-terminal pp-icon w-3.5 h-3.5 text-[#9ca3af]" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+              <span>Greita Komanda</span>
+            </span>
+            <span class="text-[10px] font-mono text-[#6b7280] truncate">90x50 SRA3</span>
           </button>
-          <button id="btnAiKeySettings" type="button" class="hidden h-[26px] px-2 bg-[#252526] border border-[#3e3e42] rounded-[3px] text-[10px] text-[#9ca3af]"></button>
+          <div id="quickCmdBody" class="flex items-center gap-1">
+            <input type="text" id="inputAiPrompt" placeholder="90x50 SRA3 autofit..." class="flex-1 h-[26px] bg-[#141414] border border-[#3e3e42] rounded-[3px] px-2 text-[11px] text-[#e5e5e5] focus:outline-none">
+            <button id="btnRunAiPrompt" type="button" class="h-[26px] px-2 bg-[#252526] hover:bg-[#333333] text-[#e5e5e5] border border-[#3e3e42] font-medium text-[11px] rounded-[3px] cursor-pointer transition shrink-0 flex items-center gap-1" title="Vykdyti greitąją komandą">
+              <span>Vykdyti</span>
+            </button>
+            <button id="btnAiKeySettings" type="button" class="hidden h-[26px] px-2 bg-[#252526] border border-[#3e3e42] rounded-[3px] text-[10px] text-[#9ca3af]"></button>
+          </div>
         </div>
       </div>
 
-      <!-- 3. SINGLE-COLUMN INDUSTRIAL INSPECTOR PANELS -->
+      <!-- 3. SINGLE-COLUMN INDUSTRIAL INSPECTOR PANELS (1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8) -->
       <div class="grid grid-cols-1 gap-0 overflow-y-auto custom-scrollbar flex-1 content-start bg-[#1e1e1e] pb-6">
         
-        <!-- ==================== LEFT COLUMN ==================== -->
         <div class="flex flex-col">
 
           <!-- 1. Impozicijos Režimas -->
@@ -494,30 +546,73 @@
               </div>
             </div>
 
-            <!-- Manual Imposition Live Slot Manager -->
-            <div id="manualImpositionPanel" class="hidden pt-1.5 border-t border-[#333333] space-y-1.5">
-              <div class="flex items-center justify-between text-[10px] font-mono">
-                <span class="text-[#e5e5e5] font-semibold flex items-center gap-1">
-                  <svg class="fa-hand-pointer pp-icon w-3.5 h-3.5 text-[#9ca3af]" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0"/><path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg> Rankinis
+            <!-- Manual Imposition Live Slot Manager (Clean 2-row layout) -->
+            <div id="manualImpositionPanel" class="hidden pt-2 border-t border-[#333333] space-y-2">
+              <div class="flex items-center justify-between text-[11px] font-mono">
+                <span class="text-[#9ca3af] font-medium flex items-center gap-1.5">
+                  <svg class="fa-hand-pointer pp-icon w-3.5 h-3.5 text-[#9ca3af]" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0"/><path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
+                  <span>Lankų skaičius</span>
                 </span>
                 <div class="flex items-center gap-1">
-                  <button type="button" id="btnSeedManualSlots" class="px-1.5 py-0.5 bg-[#252526] hover:bg-[#333333] text-[#e5e5e5] rounded-[3px] border border-[#3e3e42] text-[10px] cursor-pointer">Auto</button>
-                  <button type="button" id="btnClearManualSlots" class="px-1.5 py-0.5 bg-[#252526] hover:bg-[#333333] text-[#9ca3af] rounded-[3px] border border-[#3e3e42] text-[10px] cursor-pointer">Valyti</button>
-                  <button type="button" id="btnRemoveManualSheet" class="w-5 h-5 flex items-center justify-center bg-[#252526] text-[#e5e5e5] rounded-[3px] border border-[#3e3e42] cursor-pointer">-</button>
-                  <span id="manualSheetsCountBadge" class="px-1 font-semibold text-[#e5e5e5]">1</span>
-                  <button type="button" id="btnAddManualSheet" class="w-5 h-5 flex items-center justify-center bg-[#252526] text-[#e5e5e5] rounded-[3px] border border-[#3e3e42] cursor-pointer">+</button>
+                  <button type="button" id="btnRemoveManualSheet" class="w-6 h-[24px] flex items-center justify-center bg-[#252526] hover:bg-[#333333] text-[#e5e5e5] rounded-[3px] border border-[#3e3e42] cursor-pointer">-</button>
+                  <span id="manualSheetsCountBadge" class="px-2 font-semibold text-[#e5e5e5] min-w-[22px] text-center">1</span>
+                  <button type="button" id="btnAddManualSheet" class="w-6 h-[24px] flex items-center justify-center bg-[#252526] hover:bg-[#333333] text-[#e5e5e5] rounded-[3px] border border-[#3e3e42] cursor-pointer">+</button>
                 </div>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button type="button" id="btnSeedManualSlots" class="h-[26px] w-full px-2 bg-[#252526] hover:bg-[#333333] text-[#e5e5e5] rounded-[3px] border border-[#3e3e42] text-[11px] font-medium whitespace-nowrap cursor-pointer">Auto-užpildyti</button>
+                <button type="button" id="btnClearManualSlots" class="h-[26px] w-full px-2 bg-[#252526] hover:bg-[#333333] text-[#9ca3af] hover:text-[#e5e5e5] rounded-[3px] border border-[#3e3e42] text-[11px] font-medium whitespace-nowrap cursor-pointer">Išvalyti</button>
               </div>
               <div id="manualSlotsGridContainer" class="grid grid-cols-2 gap-1 max-h-24 overflow-y-auto custom-scrollbar pr-0.5"></div>
             </div>
           </div>
 
-          <!-- 2. Gaminio Formatas (Trim) -->
+          <!-- 2. Spaudos Lanko Formatas (Sheet) -->
+          <div class="pp-section space-y-2">
+            <div class="flex items-center justify-between">
+              <label class="pp-section-title font-mono">2. Spaudos Lanko Formatas (Sheet)</label>
+              <button id="btnSaveCustomSize" class="text-[10px] text-[#9ca3af] hover:text-[#e5e5e5] font-mono cursor-pointer">+ Naujas dydis</button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div class="col-span-2">
+                <select id="selectSheetPreset" class="w-full h-[26px] bg-[#141414] border border-[#3e3e42] rounded-[3px] px-2 text-[11px] text-[#e5e5e5] cursor-pointer">
+                  <option value="SRA3">SRA3 (320 × 450 mm)</option>
+                  <option value="A3">A3 (297 × 420 mm)</option>
+                  <option value="330x480">SRA3+ (330 × 480 mm)</option>
+                  <option value="B3">B3 (353 × 500 mm)</option>
+                  <option value="B2">B2 (500 × 700 mm)</option>
+                  <option value="B1">B1 (700 × 1000 mm)</option>
+                  <option value="A4">A4 (210 × 297 mm)</option>
+                  <option value="custom">-- Įvesti rankiniu būdu --</option>
+                </select>
+              </div>
+              <div class="unit-mm">
+                <span class="pp-field-label">Plotis:</span>
+                <input type="number" id="inputSheetWidth" data-alias="sheetWidth" value="320" min="50" max="3000" class="w-full px-1.5 text-[11px] font-mono">
+              </div>
+              <div class="unit-mm">
+                <span class="pp-field-label">Aukštis:</span>
+                <input type="number" id="inputSheetHeight" data-alias="sheetHeight" value="450" min="50" max="3000" class="w-full px-1.5 text-[11px] font-mono">
+              </div>
+            </div>
+
+            <div>
+              <span class="pp-field-label">Spaudos būdas:</span>
+              <select id="selectPrintStyle" class="w-full h-[26px] bg-[#141414] border border-[#3e3e42] rounded-[3px] px-2 text-[11px] text-[#e5e5e5] cursor-pointer">
+                <option value="sheetwise">Dvipusė (Sheetwise P/N)</option>
+                <option value="workandturn">Apvertimas (Work & Turn)</option>
+                <option value="single">Vienpusė (Single-sided 4+0)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- 3. Gaminio Formatas (Trim) -->
           <div class="pp-section space-y-2">
             <div class="flex items-center justify-between">
               <label class="pp-section-title font-mono flex items-center gap-1.5">
                 <svg class="pp-icon w-3.5 h-3.5 text-[#9ca3af]" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1"/><line x1="4" y1="9" x2="20" y2="9"/></svg>
-                <span>Gaminio Formatas (Trim)</span>
+                <span>3. Gaminio Formatas (Trim)</span>
               </label>
               <div class="flex items-center gap-1">
                 <button id="btnRotatePage" type="button" class="h-[22px] px-1.5 bg-[#252526] hover:bg-[#333333] text-[#e5e5e5] border border-[#3e3e42] rounded-[3px] text-[10px] font-mono font-semibold transition cursor-pointer flex items-center gap-1" title="Pasukti gaminį (0° → 90° → 180° → 270°)">
@@ -529,13 +624,13 @@
 
             <div id="selectedPageSizeLabel" class="hidden text-[10px] font-mono text-[#9ca3af] font-semibold"></div>
 
-            <div class="grid grid-cols-2 gap-1.5">
+            <div class="grid grid-cols-2 gap-2">
               <div class="unit-mm">
-                <span class="pp-field-label">Plotis</span>
+                <span class="pp-field-label">Plotis:</span>
                 <input type="number" id="inputPageWidth" data-alias="productWidth" value="148" min="10" max="2000" class="w-full px-1.5 text-[11px] font-mono">
               </div>
               <div class="unit-mm">
-                <span class="pp-field-label">Aukštis</span>
+                <span class="pp-field-label">Aukštis:</span>
                 <input type="number" id="inputPageHeight" data-alias="productHeight" value="210" min="10" max="2000" class="w-full px-1.5 text-[11px] font-mono">
               </div>
             </div>
@@ -551,50 +646,10 @@
             </div>
           </div>
 
-          <!-- 3. Spaudos Lankas -->
-          <div class="pp-section space-y-2">
-            <div class="flex items-center justify-between">
-              <label class="pp-section-title font-mono">2. Spaudos Lankas</label>
-              <button id="btnSaveCustomSize" class="text-[10px] text-[#9ca3af] hover:text-[#e5e5e5] font-mono cursor-pointer">+ Naujas dydis</button>
-            </div>
-
-            <div class="grid grid-cols-2 gap-1.5">
-              <div class="col-span-2">
-                <select id="selectSheetPreset" class="w-full h-[26px] bg-[#141414] border border-[#3e3e42] rounded-[3px] px-2 text-[11px] text-[#e5e5e5] cursor-pointer">
-                  <option value="SRA3">SRA3 (320 × 450 mm)</option>
-                  <option value="A3">A3 (297 × 420 mm)</option>
-                  <option value="330x480">SRA3+ (330 × 480 mm)</option>
-                  <option value="B3">B3 (353 × 500 mm)</option>
-                  <option value="B2">B2 (500 × 700 mm)</option>
-                  <option value="B1">B1 (700 × 1000 mm)</option>
-                  <option value="A4">A4 (210 × 297 mm)</option>
-                  <option value="custom">-- Įvesti rankiniu būdu --</option>
-                </select>
-              </div>
-              <div class="unit-mm">
-                <span class="pp-field-label">Plotis</span>
-                <input type="number" id="inputSheetWidth" data-alias="sheetWidth" value="320" min="50" max="3000" class="w-full px-1.5 text-[11px] font-mono">
-              </div>
-              <div class="unit-mm">
-                <span class="pp-field-label">Aukštis</span>
-                <input type="number" id="inputSheetHeight" data-alias="sheetHeight" value="450" min="50" max="3000" class="w-full px-1.5 text-[11px] font-mono">
-              </div>
-            </div>
-
-            <div>
-              <span class="pp-field-label">Spaudos būdas:</span>
-              <select id="selectPrintStyle" class="w-full h-[26px] bg-[#141414] border border-[#3e3e42] rounded-[3px] px-2 text-[11px] text-[#e5e5e5] cursor-pointer">
-                <option value="sheetwise">Dvipusė (Sheetwise P/N)</option>
-                <option value="workandturn">Apvertimas (Work & Turn)</option>
-                <option value="single">Vienpusė (Single-sided 4+0)</option>
-              </select>
-            </div>
-          </div>
-
           <!-- 4. Išdėstymo Tinklelis & Auto-Fit -->
           <div class="pp-section space-y-2">
             <div class="flex items-center justify-between">
-              <label class="pp-section-title font-mono">3. Išdėstymo Tinklelis</label>
+              <label class="pp-section-title font-mono">4. Išdėstymo Tinklelis</label>
               <button id="btnLockGrid" type="button" class="h-[22px] px-2 bg-[#252526] hover:bg-[#333333] text-[#e5e5e5] border border-[#3e3e42] rounded-[3px] text-[10px] font-mono font-semibold transition flex items-center gap-1 cursor-pointer" title="Užfiksuoti tinklelio parametrus">
                 <svg id="iconLockGrid" class="pp-icon w-3 h-3 text-[#9ca3af]" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
                 <span id="labelLockGrid">Fiksuoti</span>
@@ -613,21 +668,21 @@
               <button id="btnAutoFit" type="button" class="hidden px-2 py-1 text-[11px]"></button>
             </div>
 
-            <div class="grid grid-cols-2 gap-1.5">
+            <div class="grid grid-cols-2 gap-2">
               <div>
-                <span class="pp-field-label truncate">Stulpeliai (X)</span>
+                <span class="pp-field-label truncate">Stulpeliai (X):</span>
                 <input type="number" id="inputCols" data-alias="gridCols" value="1" min="1" max="50" class="w-full px-1.5 text-[11px] font-mono">
               </div>
               <div>
-                <span class="pp-field-label truncate">Eilutės (Y)</span>
+                <span class="pp-field-label truncate">Eilutės (Y):</span>
                 <input type="number" id="inputRows" data-alias="gridRows" value="1" min="1" max="50" class="w-full px-1.5 text-[11px] font-mono">
               </div>
               <div class="unit-mm">
-                <span class="pp-field-label truncate">Tarpas X</span>
+                <span class="pp-field-label truncate">Tarpas X:</span>
                 <input type="number" id="gutterX" data-alias="inputGutterX" value="2" min="0" max="100" step="0.5" class="w-full px-1.5 text-[11px] font-mono">
               </div>
               <div class="unit-mm">
-                <span class="pp-field-label truncate">Tarpas Y</span>
+                <span class="pp-field-label truncate">Tarpas Y:</span>
                 <input type="number" id="gutterY" data-alias="inputGutterY" value="2" min="0" max="100" step="0.5" class="w-full px-1.5 text-[11px] font-mono">
               </div>
             </div>
@@ -643,19 +698,19 @@
           <!-- 5. Paraštės ir Creep -->
           <div class="pp-section space-y-2">
             <div class="flex items-center justify-between">
-              <label class="pp-section-title font-mono">4. Paraštės ir Creep</label>
+              <label class="pp-section-title font-mono">5. Paraštės ir Creep</label>
               <label class="flex items-center gap-1.5 cursor-pointer text-[10px] font-mono text-[#9ca3af] hover:text-[#e5e5e5]">
                 <input type="checkbox" id="checkAutoCenter" checked class="rounded-[2px]">
                 <span>Centruoti</span>
               </label>
             </div>
-            <div class="grid grid-cols-2 gap-1.5">
+            <div class="grid grid-cols-2 gap-2">
               <div class="unit-mm">
-                <span class="pp-field-label truncate">Griebtuvas / Viršus</span>
+                <span class="pp-field-label truncate">Griebtuvas / Viršus:</span>
                 <input type="number" id="inputMarginTop" name="gripper" data-alias="marginGripper" value="5" placeholder="5" min="0" max="100" class="w-full px-1.5 text-[11px] font-mono">
               </div>
               <div class="unit-mm">
-                <span class="pp-field-label truncate">Šoninė paraštė</span>
+                <span class="pp-field-label truncate">Šoninė paraštė:</span>
                 <input type="number" id="inputMarginSide" name="sideMargin" data-alias="marginSide" value="5" placeholder="5" min="0" max="100" class="w-full px-1.5 text-[11px] font-mono">
               </div>
             </div>
@@ -670,15 +725,14 @@
 
         </div>
 
-        <!-- ==================== RIGHT COLUMN ==================== -->
         <div class="flex flex-col">
 
           <!-- 6. Užlaidos (Bleed Engine) -->
-          <div class="pp-section space-y-2.5">
+          <div class="pp-section space-y-2">
             <div class="flex items-center justify-between">
               <label class="pp-section-title font-mono flex items-center gap-1.5">
                 <svg class="pp-icon w-3.5 h-3.5 text-[#9ca3af]" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
-                <span>5. Užlaidos (Bleed)</span>
+                <span>6. Užlaidos (Bleed)</span>
               </label>
               <button id="btnMatchGuttersToBleed" class="h-[22px] px-1.5 bg-[#252526] hover:bg-[#333333] text-[#e5e5e5] border border-[#3e3e42] rounded-[3px] text-[10px] font-mono font-medium transition cursor-pointer flex items-center gap-1" title="Nustatyti tarpus tarp gaminių lygius 2× užlaida">
                 <span>Tarpai = 2× Bleed</span>
@@ -729,21 +783,21 @@
                   <span>Asimetrinės užlaidos (V/A/K/D)</span>
                 </label>
                 
-                <div id="asymmetricBleedContainer" class="grid grid-cols-2 gap-1.5 pt-1.5 hidden">
+                <div id="asymmetricBleedContainer" class="grid grid-cols-2 gap-2 pt-1.5 hidden">
                   <div class="unit-mm">
-                    <span class="pp-field-label font-mono">Viršus</span>
+                    <span class="pp-field-label font-mono">Viršus:</span>
                     <input type="number" id="inputBleedTop" value="2" min="0" max="30" step="0.5" class="w-full px-1.5 text-[11px] font-mono">
                   </div>
                   <div class="unit-mm">
-                    <span class="pp-field-label font-mono">Apačia</span>
+                    <span class="pp-field-label font-mono">Apačia:</span>
                     <input type="number" id="inputBleedBottom" value="2" min="0" max="30" step="0.5" class="w-full px-1.5 text-[11px] font-mono">
                   </div>
                   <div class="unit-mm">
-                    <span class="pp-field-label font-mono">Kairė/Vid.</span>
+                    <span class="pp-field-label font-mono">Kairė/Vid.:</span>
                     <input type="number" id="inputBleedLeft" value="2" min="0" max="30" step="0.5" class="w-full px-1.5 text-[11px] font-mono">
                   </div>
                   <div class="unit-mm">
-                    <span class="pp-field-label font-mono">Dešinė/Išor.</span>
+                    <span class="pp-field-label font-mono">Dešinė/Išor.:</span>
                     <input type="number" id="inputBleedRight" value="2" min="0" max="30" step="0.5" class="w-full px-1.5 text-[11px] font-mono">
                   </div>
                 </div>
@@ -752,9 +806,9 @@
           </div>
 
           <!-- 7. Spaudos ir Pjovimo Žymės -->
-          <div class="pp-section space-y-3">
+          <div class="pp-section space-y-2">
             <label class="pp-section-title font-mono flex items-center justify-between">
-              <span>6. Spaudos ir Pjovimo Žymės</span>
+              <span>7. Spaudos ir Pjovimo Žymės</span>
               <svg class="pp-icon w-3.5 h-3.5 text-[#9ca3af]" viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>
             </label>
 
@@ -805,8 +859,8 @@
               </label>
             </div>
 
-            <div class="pt-1.5 border-t border-[#333333] space-y-1.5 text-[11px] leading-snug">
-              <div class="grid grid-cols-2 gap-1.5">
+            <div class="pt-1.5 border-t border-[#333333] space-y-2 text-[11px] leading-snug">
+              <div class="grid grid-cols-2 gap-2">
                 <div>
                   <span class="pp-field-label truncate">Žymių stilius</span>
                   <select id="marksStyle" name="marksStyle" data-alias="selectCropStyle" class="w-full h-[26px] bg-[#141414] border border-[#3e3e42] rounded-[3px] px-1.5 text-[11px] text-[#e5e5e5] cursor-pointer">
@@ -845,9 +899,9 @@
                 </div>
               </div>
 
-              <div class="grid grid-cols-1 gap-1.5 pt-0.5">
+              <div class="grid grid-cols-1 gap-2 pt-0.5">
                 <div>
-                  <span class="pp-field-label">Žymės ilgis</span>
+                  <span class="pp-field-label">Žymės ilgis:</span>
                   <div class="flex items-center gap-1">
                     <div class="unit-mm w-16 shrink-0">
                       <input type="number" id="inputCropLength" value="5" min="2" max="25" step="0.5" class="w-full px-1.5 text-[11px] font-mono">
@@ -860,7 +914,7 @@
                   </div>
                 </div>
                 <div>
-                  <span class="pp-field-label">Atitraukimas</span>
+                  <span class="pp-field-label">Atitraukimas:</span>
                   <div class="flex items-center gap-1">
                     <div class="unit-mm w-16 shrink-0">
                       <input type="number" id="inputCropOffset" value="2" min="0" max="15" step="0.5" class="w-full px-1.5 text-[11px] font-mono">
@@ -880,11 +934,11 @@
           </div>
 
           <!-- 8. Kirtimo Kontūras (Print & Cut) -->
-          <div id="cutContourSection" class="pp-section space-y-2.5">
+          <div id="cutContourSection" class="pp-section space-y-2">
             <div class="flex items-center justify-between">
               <label class="pp-section-title font-mono flex items-center gap-1.5">
                 <svg class="pp-icon w-3.5 h-3.5 text-[#9ca3af]" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
-                <span>7. Kirtimo Kontūras (Print & Cut)</span>
+                <span>8. Kirtimo Kontūras (Print & Cut)</span>
               </label>
               <span class="text-[9px] bg-[#252526] text-[#9ca3af] border border-[#3e3e42] px-1.5 py-0.5 rounded-[2px] font-mono font-semibold">2 LANKAS</span>
             </div>
@@ -908,7 +962,7 @@
                 </select>
               </div>
 
-              <div class="grid grid-cols-1 gap-1.5 pt-1 border-t border-[#333333]">
+              <div class="grid grid-cols-1 gap-2 pt-1 border-t border-[#333333]">
                 <div>
                   <div class="flex items-center justify-between mb-0.5">
                     <span class="pp-field-label">Atstumas:</span>
@@ -1600,43 +1654,43 @@ window.i18n = {
     "sec_sheet": "2. SPAUDOS LANKO FORMATAS (SHEET)",
     "sec_product": "3. GAMINIO FORMATAS (TRIM)",
     "preset": "Šablonas:",
-    "width": "Plotis (mm):",
-    "height": "Aukštis (mm):",
+    "width": "Plotis:",
+    "height": "Aukštis:",
     "orientation": "Orientacija:",
     "portrait": "Vertikali (Stačias)",
     "landscape": "Horizontali (Gulsčias)",
 
-    // Section 4: Margins & Creep
-    "sec_margins": "4. PARAŠTĖS IR POSLINKIS (CREEP)",
-    "gripper_top": "Griebtuvai / Viršus (mm):",
-    "side_margin": "Šoninė paraštė (mm):",
-    "bottom_margin": "Apatinė paraštė (mm):",
-    "creep_comp": "Knygelės storio poslinkis (creep) (mm):",
+    // Section 5: Margins & Creep
+    "sec_margins": "5. PARAŠTĖS IR CREEP",
+    "gripper_top": "Griebtuvas / Viršus:",
+    "side_margin": "Šoninė paraštė:",
+    "bottom_margin": "Apatinė paraštė:",
+    "creep_comp": "Creep kompensavimas:",
     "center_on_sheet": "Centruoti lape",
 
-    // Section 5: Bleed Settings
-    "sec_bleed": "5. UŽLAIDŲ NUSTATYMAI (BLEED)",
-    "total_bleed": "Bendra užlaida (mm):",
-    "gutters_bleed": "Tarpeliai = 2x Užlaida",
-    "show_bleed_box": "Rodyti užlaidos liniją (Bleed Box)",
-    "bleed_artwork": "Ištempti foną į užlaidas",
-    "clip_50_gutter": "Kirpti ties 50% tarpelio",
-    "zero_at_spine": "0 mm ties nugarėle (knygoms)",
-    "separate_asym": "Atskiros asimetrinės užlaidos (V/A/K/D)",
+    // Section 6: Bleed Settings
+    "sec_bleed": "6. UŽLAIDOS (BLEED)",
+    "total_bleed": "Bendra užlaida (Bleed):",
+    "gutters_bleed": "Tarpai = 2× Bleed",
+    "show_bleed_box": "Rodyti Bleed Box",
+    "bleed_artwork": "Užlaidų išliejimas",
+    "clip_50_gutter": "Riboti 50% tarpo",
+    "zero_at_spine": "0mm nugarėlėje",
+    "separate_asym": "Asimetrinės užlaidos (V/A/K/D)",
 
-    // Section 6: Print & Crop Marks
-    "sec_marks": "6. SPAUDOS IR PJOVIMO ŽYMĖS",
-    "crop_marks": "Pjovimo žymės (Crop Marks)",
-    "minimal_marks": "Minimalios žymės (tik išorinis perimetras)",
-    "individual_marks": "Giljotinos pjūviai (Visi stulpeliai ir eilutės)",
-    "fold_marks": "Lankstymo / bigavimo žymės",
-    "center_marks": "Centro žymės",
-    "reg_targets": "Registracijos taikiniai",
-    "cmyk_bar": "CMYK spalvų kontrolės juosta",
-    "slug_line": "Techninės informacijos juosta (Slug)",
-    "collating_mark": "Komplektavimo žymė (Collating Mark)",
-    "gripper_mark": "Griebtuvo krašto žymė",
-    "page_num_cuts": "Puslapių numeriai ties pjūviais",
+    // Section 7: Print & Crop Marks
+    "sec_marks": "7. SPAUDOS IR PJOVIMO ŽYMĖS",
+    "crop_marks": "Pjovimo žymės",
+    "minimal_marks": "Perimetras",
+    "individual_marks": "Giljotinos pjūviai (visi stulp./eil.)",
+    "fold_marks": "Lankstymo žymės",
+    "center_marks": "Centro / Ašinės",
+    "reg_targets": "Taikiniai (Reg)",
+    "cmyk_bar": "CMYK juostelė",
+    "slug_line": "Info eilutė (Slug)",
+    "collating_mark": "Surinkimo laiptelis",
+    "gripper_mark": "Griebtuvo žymė",
+    "page_num_cuts": "Psl. numeriai",
     "marks_style": "Žymių stilius",
     "offset_origin": "Atitraukimo atskaita",
     "from_trim": "Nuo gaminio formato (Trim Line)",
@@ -1647,11 +1701,11 @@ window.i18n = {
     "line_weight": "Linijos storis",
     "std_weight": "0.25 pt (Standartinis)",
     "hairline": "0.1 pt (Plauko storio)",
-    "mark_length": "Žymės ilgis (mm)",
-    "mark_offset": "Atitraukimas (mm)",
+    "mark_length": "Žymės ilgis:",
+    "mark_offset": "Atitraukimas:",
 
-    // Section 7: Print & Cut
-    "sec_cut": "7. PJOVIMO KONTŪRAS (PRINT & CUT)",
+    // Section 8: Print & Cut
+    "sec_cut": "8. KIRTIMO KONTŪRAS (PRINT & CUT)",
     "generate_cut": "Generuoti pjovimo failą",
     "demo_sticker": "Pavyzdinis lipdukas",
     "contour_type": "Kontūro tipas:",
@@ -1688,31 +1742,31 @@ window.i18n = {
     "sec_sheet": "2. SHEET SIZE",
     "sec_product": "3. PRODUCT SIZE (TRIM)",
     "preset": "Preset:",
-    "width": "Width (mm):",
-    "height": "Height (mm):",
+    "width": "Width:",
+    "height": "Height:",
     "orientation": "Orientation:",
     "portrait": "Portrait",
     "landscape": "Landscape",
 
-    "sec_margins": "4. MARGINS & CREEP",
-    "gripper_top": "Gripper / Top (mm):",
-    "side_margin": "Side Margin (mm):",
-    "bottom_margin": "Bottom Margin (mm):",
-    "creep_comp": "Booklet creep compensation (mm):",
+    "sec_margins": "5. MARGINS & CREEP",
+    "gripper_top": "Gripper / Top:",
+    "side_margin": "Side Margin:",
+    "bottom_margin": "Bottom Margin:",
+    "creep_comp": "Creep compensation:",
     "center_on_sheet": "Center on sheet",
 
-    "sec_bleed": "5. BLEED SETTINGS",
-    "total_bleed": "Total Bleed (mm):",
-    "gutters_bleed": "Gutters = 2x Bleed",
+    "sec_bleed": "6. BLEED SETTINGS",
+    "total_bleed": "Total Bleed:",
+    "gutters_bleed": "Gutters = 2× Bleed",
     "show_bleed_box": "Show Bleed Box",
     "bleed_artwork": "Bleed Artwork",
     "clip_50_gutter": "Clip at 50% gutter",
     "zero_at_spine": "0mm at spine",
     "separate_asym": "Separate asymmetric bleeds (T/B/L/R)",
 
-    "sec_marks": "6. PRINT & CROP MARKS",
+    "sec_marks": "7. PRINT & CROP MARKS",
     "crop_marks": "Crop Marks",
-    "minimal_marks": "Minimal Marks (Outer perimeter only)",
+    "minimal_marks": "Outer Perimeter",
     "individual_marks": "Guillotine Cuts (All rows & cols)",
     "fold_marks": "Fold Marks",
     "center_marks": "Center Marks",
@@ -1732,10 +1786,10 @@ window.i18n = {
     "line_weight": "Line Weight",
     "std_weight": "0.25 pt (Standard)",
     "hairline": "0.1 pt (Hairline)",
-    "mark_length": "Mark Length (mm)",
-    "mark_offset": "Offset (mm)",
+    "mark_length": "Mark Length:",
+    "mark_offset": "Offset:",
 
-    "sec_cut": "7. CUT CONTOUR (PRINT & CUT)",
+    "sec_cut": "8. CUT CONTOUR (PRINT & CUT)",
     "generate_cut": "Generate Cut Sheet",
     "demo_sticker": "Demo Sticker",
     "contour_type": "Contour Type:",
@@ -1972,11 +2026,11 @@ function applyUiTranslations(lang) {
   const updateLangBtnStyle = (btnLt, btnEn) => {
     if (!btnLt || !btnEn) return;
     if (isEn) {
-      btnLt.className = 'px-1.5 py-0.5 rounded-md text-[10px] font-bold font-mono transition text-zinc-400 hover:text-white cursor-pointer';
-      btnEn.className = 'px-1.5 py-0.5 rounded-md text-[10px] font-bold font-mono transition bg-amber-500 text-zinc-950 font-black cursor-pointer shadow';
+      btnLt.className = 'px-1.5 py-0.5 rounded-[2px] text-[10px] font-bold font-mono transition text-[#9ca3af] hover:text-[#e5e5e5] cursor-pointer';
+      btnEn.className = 'px-1.5 py-0.5 rounded-[2px] text-[10px] font-bold font-mono transition bg-[#d97706] text-[#111111] cursor-pointer';
     } else {
-      btnLt.className = 'px-1.5 py-0.5 rounded-md text-[10px] font-bold font-mono transition bg-amber-500 text-zinc-950 font-black cursor-pointer shadow';
-      btnEn.className = 'px-1.5 py-0.5 rounded-md text-[10px] font-bold font-mono transition text-zinc-400 hover:text-white cursor-pointer';
+      btnLt.className = 'px-1.5 py-0.5 rounded-[2px] text-[10px] font-bold font-mono transition bg-[#d97706] text-[#111111] cursor-pointer';
+      btnEn.className = 'px-1.5 py-0.5 rounded-[2px] text-[10px] font-bold font-mono transition text-[#9ca3af] hover:text-[#e5e5e5] cursor-pointer';
     }
   };
   updateLangBtnStyle(UI.btnLangLt, UI.btnLangEn);
@@ -2001,8 +2055,8 @@ function applyUiTranslations(lang) {
   setText('#btnSavePdf span', tr.export);
   setTitle('#btnSavePdf', isEn ? 'Export print-ready PDF' : 'Išsaugoti spaudos PDF');
   setTitle('#btnSampleDoc', isEn ? 'Generate 16-page demo publication' : 'Sugeneruoti 16 psl. pavyzdinį leidinį');
-  setText('#btnResetAll span', isEn ? 'Reset' : 'Atstatyti (Reset)');
-  setTitle('#btnResetAll', isEn ? 'Reset all settings to defaults' : 'Atstatyti visus nustatymus į pradinius');
+  setText('#btnResetAll span', 'Reset');
+  setTitle('#btnResetAll', isEn ? 'Reset all settings to defaults' : 'Atstatyti visus nustatymus į pradinius (Reset)');
   setTitle('#btnPrevSheet', isEn ? 'Previous sheet' : 'Ankstesnis lankas');
   setTitle('#btnNextSheet', isEn ? 'Next sheet' : 'Kitas lankas');
   setTitle('#btnAutoPlay', isEn ? 'Auto-flip sheets' : 'Automatinis peržiūros vartymas');
@@ -2035,8 +2089,8 @@ function applyUiTranslations(lang) {
   }
   const cmdHeader = document.querySelector('#settingsArea .fa-terminal')?.parentElement;
   if (cmdHeader) {
-    cmdHeader.innerHTML = `<svg class="fa-terminal pp-icon w-3.5 h-3.5 text-[#9ca3af]" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg> ${isEn ? 'Quick Command' : 'Greita Komanda'}`;
-    if (cmdHeader.nextElementSibling) cmdHeader.nextElementSibling.textContent = isEn ? 'e.g. 90x50 SRA3 autofit' : 'pvz. 90x50 SRA3 autofit';
+    cmdHeader.innerHTML = `<svg class="fa-terminal pp-icon w-3.5 h-3.5 text-[#9ca3af]" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg> <span>${isEn ? 'Quick Command' : 'Greita Komanda'}</span>`;
+    if (cmdHeader.nextElementSibling) cmdHeader.nextElementSibling.textContent = '90x50 SRA3';
   }
   setPlaceholder('#inputAiPrompt', isEn ? '90x50 SRA3 autofit...' : '90x50 SRA3 autofit...');
   setTitle('#btnRunAiPrompt', isEn ? 'Run quick command' : 'Vykdyti greitąją komandą');
@@ -2058,7 +2112,7 @@ function applyUiTranslations(lang) {
   setText('.preset-filter-btn[data-filter="custom"]', isEn ? 'Custom' : 'Mano');
 
   // Section 1: Imposition Mode & Manual Panel
-  const sec1Header = (document.getElementById('impositionMode') || document.getElementById('selectMode'))?.closest('.space-y-2')?.querySelector('label span');
+  const sec1Header = (document.getElementById('impositionMode') || document.getElementById('selectMode'))?.closest('.pp-section')?.querySelector('label span');
   if (sec1Header) sec1Header.textContent = tr.sec_imposition;
   const selMode = document.getElementById('impositionMode') || document.getElementById('selectMode');
   if (selMode && selMode.options) {
@@ -2076,7 +2130,7 @@ function applyUiTranslations(lang) {
     const lbl = nupCopiesBox.querySelector('label');
     const sub = nupCopiesBox.querySelector('span');
     if (lbl) lbl.textContent = isEn ? 'Copies per page' : 'Kopijų skaičius (Copies)';
-    if (sub) sub.textContent = isEn ? 'Quantity for each PDF page' : 'Kiekvieno puslapio kiekis';
+    if (sub) sub.textContent = isEn ? 'Copies:' : 'Kopijos:';
     const colSel = document.getElementById('nupCollateOrder');
     if (colSel && colSel.options.length >= 2) {
       colSel.options[0].textContent = isEn ? 'Grouped (1,1, 2,2...)' : 'Grupuotai (1,1, 2,2...)';
@@ -2086,17 +2140,16 @@ function applyUiTranslations(lang) {
   const manPanel = document.getElementById('manualImpositionPanel');
   if (manPanel) {
     const manTitle = manPanel.querySelector('.fa-hand-pointer')?.parentElement;
-    if (manTitle) manTitle.innerHTML = `<svg class="fa-hand-pointer pp-icon w-3.5 h-3.5 text-[#9ca3af]" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0"/><path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg> ${isEn ? 'Manual Control' : 'Rankinis valdymas'}`;
+    const manTitleSpan = manTitle?.querySelector('span');
+    if (manTitleSpan) manTitleSpan.textContent = isEn ? 'Sheet count' : 'Lankų skaičius';
     setText('#btnSeedManualSlots', isEn ? 'Auto-fill' : 'Auto-užpildyti');
     setText('#btnClearManualSlots', isEn ? 'Clear' : 'Išvalyti');
-    const shCountLbl = document.getElementById('btnRemoveManualSheet')?.parentElement?.previousElementSibling;
-    if (shCountLbl) shCountLbl.textContent = isEn ? 'Sheet count:' : 'Lankų skaičius:';
     const manTip = manPanel.querySelector('p');
     if (manTip) manTip.textContent = isEn ? 'Click a slot on canvas or drag & drop slots in the list to swap positions.' : 'Spustelėkite langelį drobėje arba tempkite (drag & drop) langelius sąraše, kad sukeistumėte vietomis.';
   }
 
-  // Product Size (Trim)
-  const secTrimHeader = document.querySelector('#btnRotatePage')?.closest('.space-y-2')?.querySelector('label span');
+  // Section 3: Product Size (Trim)
+  const secTrimHeader = document.querySelector('#btnRotatePage')?.closest('.pp-section')?.querySelector('label span');
   if (secTrimHeader) secTrimHeader.textContent = tr.sec_product;
   setTitle('#btnRotatePage', isEn ? 'Rotate product 90°' : 'Pasukti gaminį 90° kampu');
   const inputPageW = document.getElementById('inputPageWidth');
@@ -2106,7 +2159,7 @@ function applyUiTranslations(lang) {
   setTitle('#btnSizeOriginal', isEn ? 'Restore original uploaded PDF page size' : 'Nustatyti originalų įkelto PDF puslapio dydį');
 
   // Section 2: Sheet Size
-  const secSheetHeader = document.querySelector('#selectSheetPreset')?.closest('.space-y-2')?.querySelector('label');
+  const secSheetHeader = document.querySelector('#selectSheetPreset')?.closest('.pp-section')?.querySelector('label');
   if (secSheetHeader) secSheetHeader.textContent = tr.sec_sheet;
   setText('#btnSaveCustomSize', isEn ? '+ Custom size' : '+ Naujas dydis');
   const selSheet = document.getElementById('selectSheetPreset');
@@ -2127,30 +2180,30 @@ function applyUiTranslations(lang) {
     selStyle.options[2].textContent = isEn ? 'Single-sided (4+0)' : 'Vienpusė (Single-sided 4+0)';
   }
 
-  // Section 3: Imposition Grid
-  const secGridHeader = document.querySelector('#btnAutoFitMax')?.closest('.space-y-2')?.querySelector('label');
-  if (secGridHeader) secGridHeader.textContent = isEn ? '3. IMPOSITION GRID' : '3. IŠDĖSTYMO TINKLELIS';
+  // Section 4: Imposition Grid
+  const secGridHeader = document.querySelector('#btnAutoFitMax')?.closest('.pp-section')?.querySelector('label');
+  if (secGridHeader) secGridHeader.textContent = isEn ? '4. IMPOSITION GRID' : '4. IŠDĖSTYMO TINKLELIS';
   setTitle('#btnAutoFit', isEn ? 'Auto-Fit (natural orientation without rotation)' : 'Auto-Fit (natūrali orientacija be pasukimo)');
   setTitle('#btnAutoFitMax', isEn ? 'Auto-Fit Max (smart rotation for maximum yield)' : 'Auto-Fit Max (išmanus pasukimas maksimaliam kiekiui)');
   setTitle('#btnLockGrid', isEn ? 'Lock grid configuration' : 'Užfiksuoti tinklelio parametrus');
   if (UI.labelLockGrid) UI.labelLockGrid.textContent = State.gridLocked ? (isEn ? 'Locked' : 'Užfiksuota') : (isEn ? 'Lock' : 'Fiksuoti');
-  setText('#btnApplyGridChanges span', isEn ? 'Apply Changes' : 'Taikyti pakeitimus (Apply)');
+  setText('#btnApplyGridChanges span', isEn ? 'Apply' : 'Taikyti');
   const inputCols = document.getElementById('inputCols');
-  if (inputCols?.parentElement?.querySelector('span')) inputCols.parentElement.querySelector('span').textContent = isEn ? 'Columns (X)' : 'Stulpeliai (X)';
+  if (inputCols?.parentElement?.querySelector('span')) inputCols.parentElement.querySelector('span').textContent = isEn ? 'Columns (X):' : 'Stulpeliai (X):';
   const inputRows = document.getElementById('inputRows');
-  if (inputRows?.parentElement?.querySelector('span')) inputRows.parentElement.querySelector('span').textContent = isEn ? 'Rows (Y)' : 'Eilutės (Y)';
+  if (inputRows?.parentElement?.querySelector('span')) inputRows.parentElement.querySelector('span').textContent = isEn ? 'Rows (Y):' : 'Eilutės (Y):';
   const inputGutX = document.getElementById('gutterX') || document.getElementById('inputGutterX');
-  if (inputGutX?.parentElement?.querySelector('span')) inputGutX.parentElement.querySelector('span').textContent = isEn ? 'Gutter X (mm)' : 'Tarpas X (mm)';
+  if (inputGutX?.parentElement?.querySelector('span')) inputGutX.parentElement.querySelector('span').textContent = isEn ? 'Gutter X:' : 'Tarpas X:';
   const inputGutY = document.getElementById('gutterY') || document.getElementById('inputGutterY');
-  if (inputGutY?.parentElement?.querySelector('span')) inputGutY.parentElement.querySelector('span').textContent = isEn ? 'Gutter Y (mm)' : 'Tarpas Y (mm)';
+  if (inputGutY?.parentElement?.querySelector('span')) inputGutY.parentElement.querySelector('span').textContent = isEn ? 'Gutter Y:' : 'Tarpas Y:';
   const dupSpan = document.querySelector('#checkDuplicatePages')?.nextElementSibling;
   if (dupSpan) dupSpan.textContent = isEn ? 'Duplicate page (Step & Repeat)' : 'Kartoti puslapį (Step & Repeat)';
 
-  // Section 4: Margins & Creep
-  const secMarginHeader = document.querySelector('#checkAutoCenter')?.closest('.space-y-2')?.querySelector('label');
+  // Section 5: Margins & Creep
+  const secMarginHeader = document.querySelector('#checkAutoCenter')?.closest('.pp-section')?.querySelector('label');
   if (secMarginHeader) secMarginHeader.textContent = tr.sec_margins;
   const autoCenterSpan = document.querySelector('#checkAutoCenter')?.nextElementSibling;
-  if (autoCenterSpan) autoCenterSpan.textContent = tr.center_on_sheet;
+  if (autoCenterSpan) autoCenterSpan.textContent = isEn ? 'Center' : 'Centruoti';
   const inputMarTop = document.getElementById('inputMarginTop');
   if (inputMarTop?.parentElement?.querySelector('span')) inputMarTop.parentElement.querySelector('span').textContent = tr.gripper_top;
   const inputMarSide = document.getElementById('inputMarginSide');
@@ -2158,8 +2211,8 @@ function applyUiTranslations(lang) {
   const creepLabel = document.querySelector('#inputCreep')?.previousElementSibling?.firstElementChild;
   if (creepLabel) creepLabel.textContent = tr.creep_comp;
 
-  // Section 5: Bleed Settings
-  const secBleedHeader = document.querySelector('#btnMatchGuttersToBleed')?.closest('.space-y-2\\.5')?.querySelector('label span');
+  // Section 6: Bleed Settings
+  const secBleedHeader = document.querySelector('#btnMatchGuttersToBleed')?.closest('.pp-section')?.querySelector('label span');
   if (secBleedHeader) secBleedHeader.textContent = tr.sec_bleed;
   const btnMatchG = document.getElementById('btnMatchGuttersToBleed');
   if (btnMatchG) {
@@ -2190,8 +2243,8 @@ function applyUiTranslations(lang) {
     }
   }
 
-  // Section 6: Print & Crop Marks
-  const secMarksHeader = document.querySelector('#checkCropMarks')?.closest('.space-y-3')?.querySelector('label span');
+  // Section 7: Print & Crop Marks
+  const secMarksHeader = document.querySelector('#checkCropMarks')?.closest('.pp-section')?.querySelector('label span');
   if (secMarksHeader) secMarksHeader.textContent = tr.sec_marks;
   const cropMarksSpan = document.querySelector('#checkCropMarks')?.nextElementSibling;
   if (cropMarksSpan) cropMarksSpan.textContent = tr.crop_marks;
@@ -2242,14 +2295,16 @@ function applyUiTranslations(lang) {
   }
 
   const inputCropL = document.getElementById('inputCropLength');
-  if (inputCropL?.parentElement?.querySelector('span')) inputCropL.parentElement.querySelector('span').textContent = tr.mark_length;
+  const cropLLabel = inputCropL?.closest('.unit-mm')?.parentElement?.previousElementSibling;
+  if (cropLLabel) cropLLabel.textContent = tr.mark_length;
   const inputCropO = document.getElementById('inputCropOffset');
-  if (inputCropO?.parentElement?.querySelector('span')) inputCropO.parentElement.querySelector('span').textContent = tr.mark_offset;
+  const cropOLabel = inputCropO?.closest('.unit-mm')?.parentElement?.previousElementSibling;
+  if (cropOLabel) cropOLabel.textContent = tr.mark_offset;
 
-  // Section 7: Cut Contour (Print & Cut)
-  const secCutHeader = document.querySelector('#checkCutContourEnabled')?.closest('.space-y-2\\.5')?.querySelector('label span');
+  // Section 8: Cut Contour (Print & Cut)
+  const secCutHeader = document.querySelector('#checkCutContourEnabled')?.closest('.pp-section')?.querySelector('label span');
   if (secCutHeader) secCutHeader.textContent = tr.sec_cut;
-  const cutSheetBadge = document.querySelector('#checkCutContourEnabled')?.closest('.space-y-2\\.5')?.querySelector('.text-\\[8px\\]');
+  const cutSheetBadge = document.querySelector('#checkCutContourEnabled')?.closest('.pp-section')?.querySelector('.text-\\[9px\\]');
   if (cutSheetBadge) cutSheetBadge.textContent = isEn ? 'SHEET 2' : '2 LANKAS';
   const cutContourSpan = document.querySelector('#checkCutContourEnabled')?.nextElementSibling;
   if (cutContourSpan) cutContourSpan.textContent = tr.generate_cut;
@@ -7529,10 +7584,10 @@ function applyLayoutMode(mode) {
     }
     if (setArea) {
       setArea.style.display = "flex";
-      setArea.style.width = "720px";
-      setArea.style.maxWidth = "48vw";
+      setArea.style.width = "276px";
+      setArea.style.maxWidth = "280px";
       setArea.style.height = "100%";
-      setArea.style.flex = "0 0 720px";
+      setArea.style.flex = "0 0 276px";
     }
   } else {
     if (setArea) {
@@ -7547,13 +7602,13 @@ function applyLayoutMode(mode) {
     const icon = btn.querySelector(".layout-toggle-icon");
     const label = btn.querySelector(".layout-toggle-label");
     if (isDesktop) {
-      if (icon) icon.className = "layout-toggle-icon fa-solid fa-desktop text-[9px]";
+      if (icon) icon.setAttribute("class", "layout-toggle-icon pp-icon w-3.5 h-3.5");
       if (label) label.textContent = "PC";
-      btn.className = "layout-toggle-btn px-1.5 py-0.5 rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-300 hover:text-white transition text-[10px] font-bold font-mono flex items-center gap-1 cursor-pointer shrink-0";
+      btn.className = "layout-toggle-btn h-[24px] px-1.5 rounded-[3px] border border-[#3e3e42] bg-[#141414] text-[#9ca3af] hover:text-[#e5e5e5] transition text-[10px] font-bold font-mono flex items-center gap-1 cursor-pointer shrink-0";
     } else {
-      if (icon) icon.className = "layout-toggle-icon fa-solid fa-mobile-screen text-[9px]";
+      if (icon) icon.setAttribute("class", "layout-toggle-icon pp-icon w-3.5 h-3.5");
       if (label) label.textContent = "MOB";
-      btn.className = "layout-toggle-btn px-1.5 py-0.5 rounded-lg border border-amber-500/50 bg-amber-500/20 text-amber-300 hover:text-white transition text-[10px] font-bold font-mono flex items-center gap-1 cursor-pointer shrink-0";
+      btn.className = "layout-toggle-btn h-[24px] px-1.5 rounded-[3px] border border-[#d97706]/50 bg-[#d97706]/20 text-[#d97706] hover:text-[#e5e5e5] transition text-[10px] font-bold font-mono flex items-center gap-1 cursor-pointer shrink-0";
     }
   });
 
@@ -7577,9 +7632,9 @@ function applyMobileTab(tab) {
     document.querySelectorAll(".layout-toggle-btn").forEach(btn => {
       const icon = btn.querySelector(".layout-toggle-icon");
       const label = btn.querySelector(".layout-toggle-label");
-      if (icon) icon.className = "layout-toggle-icon fa-solid fa-mobile-screen text-[10px]";
+      if (icon) icon.setAttribute("class", "layout-toggle-icon pp-icon w-3.5 h-3.5");
       if (label) label.textContent = "MOB";
-      btn.className = "layout-toggle-btn px-2 py-0.5 rounded-xl border border-amber-500/50 bg-amber-500/20 text-amber-300 hover:text-white transition text-[10px] sm:text-[11px] font-bold flex items-center gap-1 cursor-pointer";
+      btn.className = "layout-toggle-btn h-[24px] px-1.5 rounded-[3px] border border-[#d97706]/50 bg-[#d97706]/20 text-[#d97706] hover:text-[#e5e5e5] transition text-[10px] font-bold font-mono flex items-center gap-1 cursor-pointer shrink-0";
     });
   }
 
