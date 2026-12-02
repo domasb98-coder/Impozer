@@ -5175,29 +5175,33 @@ function drawSlotCutContour(ctx, slot) {
     return;
   }
 
-  ctx.beginPath();
-  if (Array.isArray(points.bezierSegments) && points.bezierSegments.length >= 3) {
-    const segs = points.bezierSegments;
-    const last = segs[segs.length - 1];
-    ctx.moveTo(slot.x + last.x * slot.width, slot.y + last.y * slot.height);
-    for (let i = 0; i < segs.length; i++) {
-      const s = segs[i];
-      ctx.bezierCurveTo(
-        slot.x + s.cp1x * slot.width, slot.y + s.cp1y * slot.height,
-        slot.x + s.cp2x * slot.width, slot.y + s.cp2y * slot.height,
-        slot.x + s.x * slot.width, slot.y + s.y * slot.height
-      );
+  const pathList = (Array.isArray(points.paths) && points.paths.length > 0) ? points.paths : [points];
+  for (let pIdx = 0; pIdx < pathList.length; pIdx++) {
+    const pathPts = pathList[pIdx];
+    ctx.beginPath();
+    if (Array.isArray(pathPts.bezierSegments) && pathPts.bezierSegments.length >= 3) {
+      const segs = pathPts.bezierSegments;
+      const last = segs[segs.length - 1];
+      ctx.moveTo(slot.x + last.x * slot.width, slot.y + last.y * slot.height);
+      for (let i = 0; i < segs.length; i++) {
+        const s = segs[i];
+        ctx.bezierCurveTo(
+          slot.x + s.cp1x * slot.width, slot.y + s.cp1y * slot.height,
+          slot.x + s.cp2x * slot.width, slot.y + s.cp2y * slot.height,
+          slot.x + s.x * slot.width, slot.y + s.y * slot.height
+        );
+      }
+    } else {
+      pathPts.forEach((pt, idx) => {
+        const px = slot.x + pt.x * slot.width;
+        const py = slot.y + pt.y * slot.height;
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
     }
-  } else {
-    points.forEach((pt, idx) => {
-      const px = slot.x + pt.x * slot.width;
-      const py = slot.y + pt.y * slot.height;
-      if (idx === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    });
+    ctx.closePath();
+    ctx.stroke();
   }
-  ctx.closePath();
-  ctx.stroke();
   ctx.restore();
 }
 window.drawSlotCutContour = drawSlotCutContour;
@@ -11084,52 +11088,13 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
       if (!exterior[i]) offsetMask[i] = 1;
     }
 
-    // 4. Marching Squares outer boundary extraction
-    let startX = -1, startY = -1;
-    outerFind: for (let y = 0; y < ph - 1; y++) {
-      for (let x = 0; x < pw - 1; x++) {
-        if (offsetMask[y * pw + x] === 1) {
-          startX = Math.max(0, x - 1);
-          startY = Math.max(0, y - 1);
-          break outerFind;
-        }
-      }
-    }
-    if (startX === -1) return null;
-
-    const rawPts = [];
-    let cx = startX, cy = startY;
-    let prevStep = 0;
-    const maxSteps = pw * ph;
-    const msDirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-    for (let step = 0; step < maxSteps; step++) {
-      const tl = offsetMask[cy * pw + cx];
-      const tr = offsetMask[cy * pw + cx + 1];
-      const br = offsetMask[(cy + 1) * pw + cx + 1];
-      const bl = offsetMask[(cy + 1) * pw + cx];
-      const code = (tl << 3) | (tr << 2) | (br << 1) | bl;
-      if (code === 0 || code === 15) break;
-
-      rawPts.push({ x: cx + 0.5, y: cy + 0.5 });
-
-      let nextDir = 0;
-      if (code === 1 || code === 9 || code === 13) nextDir = 1; // Down
-      else if (code === 2 || code === 3 || code === 11) nextDir = 0; // Right
-      else if (code === 4 || code === 6 || code === 7) nextDir = 3; // Up
-      else if (code === 8 || code === 12 || code === 14) nextDir = 2; // Left
-      else if (code === 5) nextDir = (prevStep === 0) ? 3 : 1;
-      else if (code === 10) nextDir = (prevStep === 1) ? 0 : 2;
-
-      cx += msDirs[nextDir][0];
-      cy += msDirs[nextDir][1];
-      prevStep = nextDir;
-      if (cx < 0 || cx >= pw - 1 || cy < 0 || cy >= ph - 1) break;
-      if (cx === startX && cy === startY && step > 2) break;
-    }
-    if (rawPts.length < 3) return null;
-
-    // 5. Ramer-Douglas-Peucker simplification (~0.3mm tolerance)
+    // 4. Connected-component labeling + Marching Squares outer boundary extraction for ALL islands
+    const minAreaPx = Math.max(4, Math.round(1.5 * pxPerMm * pxPerMm));
+    const visited = new Uint8Array(total);
+    const compQueue = new Int32Array(total);
+    const compMask = new Uint8Array(total);
     const rdpTol = Math.min(2.5, Math.max(0.6, 0.3 * pxPerMm));
+
     function rdpSimplify(pts, eps) {
       if (pts.length <= 3) return pts;
       let maxD = 0, idx = 0;
@@ -11150,33 +11115,110 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
       }
       return [a, b];
     }
-    const simplified = rdpSimplify(rawPts, rdpTol);
-    if (simplified.length < 3) return null;
 
-    // Normalize back to [0..1] slot coordinates
-    const normPts = simplified.map(p => ({
-      x: (p.x - pad) / w,
-      y: (p.y - pad) / h
-    }));
+    const msDirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+    const allPaths = [];
 
-    // 6. Catmull-Rom to Cubic Bezier conversion
-    const n = normPts.length;
-    const bezierSegments = [];
-    for (let i = 0; i < n; i++) {
-      const p0 = normPts[(i - 1 + n) % n];
-      const p1 = normPts[i];
-      const p2 = normPts[(i + 1) % n];
-      const p3 = normPts[(i + 2) % n];
-      bezierSegments.push({
-        cp1x: p1.x + (p2.x - p0.x) / 6,
-        cp1y: p1.y + (p2.y - p0.y) / 6,
-        cp2x: p2.x - (p3.x - p1.x) / 6,
-        cp2y: p2.y - (p3.y - p1.y) / 6,
-        x: p2.x,
-        y: p2.y
-      });
+    for (let startIdx = 0; startIdx < total; startIdx++) {
+      if (offsetMask[startIdx] !== 1 || visited[startIdx]) continue;
+
+      let cHead = 0, cTail = 0;
+      compQueue[cTail++] = startIdx;
+      visited[startIdx] = 1;
+      const compPixels = [];
+      let minX = pw, minY = ph;
+
+      while (cHead < cTail) {
+        const idx = compQueue[cHead++];
+        compPixels.push(idx);
+        const px = idx % pw;
+        const py = (idx / pw) | 0;
+        if (py < minY || (py === minY && px < minX)) { minX = px; minY = py; }
+        if (px > 0 && offsetMask[idx - 1] === 1 && !visited[idx - 1]) { visited[idx - 1] = 1; compQueue[cTail++] = idx - 1; }
+        if (px < pw - 1 && offsetMask[idx + 1] === 1 && !visited[idx + 1]) { visited[idx + 1] = 1; compQueue[cTail++] = idx + 1; }
+        if (py > 0 && offsetMask[idx - pw] === 1 && !visited[idx - pw]) { visited[idx - pw] = 1; compQueue[cTail++] = idx - pw; }
+        if (py < ph - 1 && offsetMask[idx + pw] === 1 && !visited[idx + pw]) { visited[idx + pw] = 1; compQueue[cTail++] = idx + pw; }
+      }
+
+      if (compPixels.length < minAreaPx) continue;
+      for (let i = 0; i < compPixels.length; i++) compMask[compPixels[i]] = 1;
+
+      const startX = Math.max(0, minX - 1);
+      const startY = Math.max(0, minY - 1);
+      const rawPts = [];
+      let cx = startX, cy = startY;
+      let prevStep = 0;
+      const maxSteps = pw * ph;
+
+      for (let step = 0; step < maxSteps; step++) {
+        const tl = compMask[cy * pw + cx];
+        const tr = compMask[cy * pw + cx + 1];
+        const br = compMask[(cy + 1) * pw + cx + 1];
+        const bl = compMask[(cy + 1) * pw + cx];
+        const code = (tl << 3) | (tr << 2) | (br << 1) | bl;
+        if (code === 0 || code === 15) break;
+
+        rawPts.push({ x: cx + 0.5, y: cy + 0.5 });
+
+        let nextDir = 0;
+        if (code === 1 || code === 9 || code === 13) nextDir = 1; // Down
+        else if (code === 2 || code === 3 || code === 11) nextDir = 0; // Right
+        else if (code === 4 || code === 6 || code === 7) nextDir = 3; // Up
+        else if (code === 8 || code === 12 || code === 14) nextDir = 2; // Left
+        else if (code === 5) nextDir = (prevStep === 0) ? 3 : 1;
+        else if (code === 10) nextDir = (prevStep === 1) ? 0 : 2;
+
+        cx += msDirs[nextDir][0];
+        cy += msDirs[nextDir][1];
+        prevStep = nextDir;
+        if (cx < 0 || cx >= pw - 1 || cy < 0 || cy >= ph - 1) break;
+        if (cx === startX && cy === startY && step > 2) break;
+      }
+
+      for (let i = 0; i < compPixels.length; i++) compMask[compPixels[i]] = 0;
+      if (rawPts.length < 3) continue;
+
+      // 5. Ramer-Douglas-Peucker simplification + closing-seam deduplication
+      const simplified = rdpSimplify(rawPts, rdpTol);
+      if (simplified.length > 3) {
+        const first = simplified[0];
+        const last = simplified[simplified.length - 1];
+        if (Math.hypot(last.x - first.x, last.y - first.y) < Math.max(1.0, rdpTol * 0.75)) {
+          simplified.pop();
+        }
+      }
+      if (simplified.length < 3) continue;
+
+      // Normalize back to [0..1] slot coordinates
+      const normPts = simplified.map(p => ({
+        x: (p.x - pad) / w,
+        y: (p.y - pad) / h
+      }));
+
+      // 6. Catmull-Rom to Cubic Bezier conversion (clean modular wrap-around)
+      const n = normPts.length;
+      const bezierSegments = [];
+      for (let i = 0; i < n; i++) {
+        const p0 = normPts[(i - 1 + n) % n];
+        const p1 = normPts[i];
+        const p2 = normPts[(i + 1) % n];
+        const p3 = normPts[(i + 2) % n];
+        bezierSegments.push({
+          cp1x: p1.x + (p2.x - p0.x) / 6,
+          cp1y: p1.y + (p2.y - p0.y) / 6,
+          cp2x: p2.x - (p3.x - p1.x) / 6,
+          cp2y: p2.y - (p3.y - p1.y) / 6,
+          x: p2.x,
+          y: p2.y
+        });
+      }
+      normPts.bezierSegments = bezierSegments;
+      allPaths.push(normPts);
     }
-    normPts.bezierSegments = bezierSegments;
+
+    if (allPaths.length === 0) return null;
+    const primary = allPaths[0];
+    primary.paths = allPaths;
     if (typeof State !== 'undefined') {
       State._lastContourFgPixels = fgPixels;
       State._lastContourTotalPixels = w * h;
@@ -11187,9 +11229,10 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
       h,
       fgPixels,
       totalPixels: w * h,
-      contourPoints: normPts.length
+      islands: allPaths.length,
+      contourPoints: primary.length
     });
-    return normPts;
+    return primary;
   } catch (err) {
     console.error('[Contour] traceAlphaContour error:', err);
     return null;
@@ -11970,31 +12013,35 @@ window.downloadImpositionPDF = async function() {
           const slotH_pt = slot.height * ptPerMm;
 
           if (alphaPts && alphaPts.length >= 3 && State.contourMode !== 'box') {
-            if (Array.isArray(alphaPts.bezierSegments) && alphaPts.bezierSegments.length >= 3 && typeof cutPage.drawSvgPath === 'function') {
-              const segs = alphaPts.bezierSegments;
-              const last = segs[segs.length - 1];
-              let svgD = `M ${(last.x * slotW_pt).toFixed(2)} ${(last.y * slotH_pt).toFixed(2)}`;
-              for (let i = 0; i < segs.length; i++) {
-                const s = segs[i];
-                svgD += ` C ${(s.cp1x * slotW_pt).toFixed(2)} ${(s.cp1y * slotH_pt).toFixed(2)}, ${(s.cp2x * slotW_pt).toFixed(2)} ${(s.cp2y * slotH_pt).toFixed(2)}, ${(s.x * slotW_pt).toFixed(2)} ${(s.y * slotH_pt).toFixed(2)}`;
-              }
-              svgD += ' Z';
-              cutPage.drawSvgPath(svgD, {
-                x: slotX_pt,
-                y: slotY_pt + slotH_pt,
-                borderColor: rgb(1, 0, 1),
-                borderWidth: 0.25
-              });
-            } else {
-              for (let i = 0; i < alphaPts.length; i++) {
-                const p1 = alphaPts[i];
-                const p2 = alphaPts[(i + 1) % alphaPts.length];
-                cutPage.drawLine({
-                  start: { x: slotX_pt + p1.x * slotW_pt, y: slotY_pt + (1 - p1.y) * slotH_pt },
-                  end: { x: slotX_pt + p2.x * slotW_pt, y: slotY_pt + (1 - p2.y) * slotH_pt },
-                  thickness: 0.25,
-                  color: rgb(1, 0, 1)
+            const pathList = (Array.isArray(alphaPts.paths) && alphaPts.paths.length > 0) ? alphaPts.paths : [alphaPts];
+            for (let pIdx = 0; pIdx < pathList.length; pIdx++) {
+              const pathPts = pathList[pIdx];
+              if (Array.isArray(pathPts.bezierSegments) && pathPts.bezierSegments.length >= 3 && typeof cutPage.drawSvgPath === 'function') {
+                const segs = pathPts.bezierSegments;
+                const last = segs[segs.length - 1];
+                let svgD = `M ${(last.x * slotW_pt).toFixed(2)} ${(last.y * slotH_pt).toFixed(2)}`;
+                for (let i = 0; i < segs.length; i++) {
+                  const s = segs[i];
+                  svgD += ` C ${(s.cp1x * slotW_pt).toFixed(2)} ${(s.cp1y * slotH_pt).toFixed(2)}, ${(s.cp2x * slotW_pt).toFixed(2)} ${(s.cp2y * slotH_pt).toFixed(2)}, ${(s.x * slotW_pt).toFixed(2)} ${(s.y * slotH_pt).toFixed(2)}`;
+                }
+                svgD += ' Z';
+                cutPage.drawSvgPath(svgD, {
+                  x: slotX_pt,
+                  y: slotY_pt + slotH_pt,
+                  borderColor: rgb(1, 0, 1),
+                  borderWidth: 0.25
                 });
+              } else {
+                for (let i = 0; i < pathPts.length; i++) {
+                  const p1 = pathPts[i];
+                  const p2 = pathPts[(i + 1) % pathPts.length];
+                  cutPage.drawLine({
+                    start: { x: slotX_pt + p1.x * slotW_pt, y: slotY_pt + (1 - p1.y) * slotH_pt },
+                    end: { x: slotX_pt + p2.x * slotW_pt, y: slotY_pt + (1 - p2.y) * slotH_pt },
+                    thickness: 0.25,
+                    color: rgb(1, 0, 1)
+                  });
+                }
               }
             }
           } else {

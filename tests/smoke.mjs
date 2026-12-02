@@ -431,13 +431,26 @@ async function run() {
       };
       const tRes = runShape(null);
       const wRes = runShape('#faf9f6');
-      const ok = Boolean(tRes && tRes.len > 8 && tRes.hasBezier && wRes && wRes.len > 8 && wRes.hasBezier);
-      return { ok, tLen: tRes?.len || 0, wLen: wRes?.len || 0 };
+
+      // Multi-island test: circle + separate bar
+      const mc = document.createElement('canvas');
+      mc.width = 200; mc.height = 200;
+      const mcx = mc.getContext('2d');
+      mcx.fillStyle = '#0f172a';
+      mcx.beginPath();
+      mcx.arc(100, 50, 28, 0, Math.PI * 2);
+      mcx.fill();
+      mcx.fillRect(40, 135, 120, 28);
+      const mPts = window.traceAlphaContour(mc, { page: 1, offsetMm: 1, widthMm: 50, heightMm: 50 });
+      const islands = mPts && Array.isArray(mPts.paths) ? mPts.paths.length : 0;
+
+      const ok = Boolean(tRes && tRes.len > 8 && tRes.hasBezier && wRes && wRes.len > 8 && wRes.hasBezier && islands === 2);
+      return { ok, tLen: tRes?.len || 0, wLen: wRes?.len || 0, islands };
     });
     record(
       'Alpha Contour Shape',
       contourCheck.ok,
-      `transparentPts=${contourCheck.tLen}, opaqueWhitePts=${contourCheck.wLen}`
+      `transparentPts=${contourCheck.tLen}, opaqueWhitePts=${contourCheck.wLen}, islands=${contourCheck.islands}`
     );
 
     // 6. Console & page errors
