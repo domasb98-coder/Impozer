@@ -12013,31 +12013,55 @@ window.downloadImpositionPDF = async function() {
           const slotH_pt = slot.height * ptPerMm;
 
           if (alphaPts && alphaPts.length >= 3 && State.contourMode !== 'box') {
+            const slotRot = (((Number(slot.rotation ?? State.globalRot ?? 0)) % 360) + 360) % 360;
+            const isQuarter = (slotRot === 90 || slotRot === 270);
+            const srcW = isQuarter ? slot.height : slot.width;
+            const srcH = isQuarter ? slot.width : slot.height;
+            const rad = (slotRot * Math.PI) / 180;
+            const cosR = Math.cos(rad);
+            const sinR = Math.sin(rad);
+            const centerX_mm = slot.x + slot.width / 2;
+            const centerY_mm = slot.y + slot.height / 2;
+
+            const toPdfPt = (nx, ny) => {
+              const lx = (nx - 0.5) * srcW;
+              const ly = (ny - 0.5) * srcH;
+              const rx = lx * cosR - ly * sinR;
+              const ry = lx * sinR + ly * cosR;
+              return {
+                x: (centerX_mm + rx) * ptPerMm,
+                y: (sheetH - (centerY_mm + ry)) * ptPerMm
+              };
+            };
+
             const pathList = (Array.isArray(alphaPts.paths) && alphaPts.paths.length > 0) ? alphaPts.paths : [alphaPts];
             for (let pIdx = 0; pIdx < pathList.length; pIdx++) {
               const pathPts = pathList[pIdx];
-              if (Array.isArray(pathPts.bezierSegments) && pathPts.bezierSegments.length >= 3 && typeof cutPage.drawSvgPath === 'function') {
+              if (Array.isArray(pathPts.bezierSegments) && pathPts.bezierSegments.length >= 3 && typeof PDFLib.appendBezierCurve === 'function') {
                 const segs = pathPts.bezierSegments;
-                const last = segs[segs.length - 1];
-                let svgD = `M ${(last.x * slotW_pt).toFixed(2)} ${(last.y * slotH_pt).toFixed(2)}`;
+                const lastPt = toPdfPt(segs[segs.length - 1].x, segs[segs.length - 1].y);
+                const ops = [
+                  PDFLib.pushGraphicsState(),
+                  PDFLib.setStrokingColor(rgb(1, 0, 1)),
+                  PDFLib.setLineWidth(0.25),
+                  PDFLib.moveTo(lastPt.x, lastPt.y)
+                ];
                 for (let i = 0; i < segs.length; i++) {
                   const s = segs[i];
-                  svgD += ` C ${(s.cp1x * slotW_pt).toFixed(2)} ${(s.cp1y * slotH_pt).toFixed(2)}, ${(s.cp2x * slotW_pt).toFixed(2)} ${(s.cp2y * slotH_pt).toFixed(2)}, ${(s.x * slotW_pt).toFixed(2)} ${(s.y * slotH_pt).toFixed(2)}`;
+                  const cp1 = toPdfPt(s.cp1x, s.cp1y);
+                  const cp2 = toPdfPt(s.cp2x, s.cp2y);
+                  const end = toPdfPt(s.x, s.y);
+                  ops.push(PDFLib.appendBezierCurve(cp1.x, cp1.y, cp2.x, cp2.y, end.x, end.y));
                 }
-                svgD += ' Z';
-                cutPage.drawSvgPath(svgD, {
-                  x: slotX_pt,
-                  y: slotY_pt + slotH_pt,
-                  borderColor: rgb(1, 0, 1),
-                  borderWidth: 0.25
-                });
+                ops.push(PDFLib.closePath(), PDFLib.stroke(), PDFLib.popGraphicsState());
+                cutPage.pushOperators(...ops);
               } else {
                 for (let i = 0; i < pathPts.length; i++) {
-                  const p1 = pathPts[i];
-                  const p2 = pathPts[(i + 1) % pathPts.length];
+                  const p1 = toPdfPt(pathPts[i].x, pathPts[i].y);
+                  const p2 = toPdfPt(pathPts[(i + 1) % pathPts.length].x, pathPts[(i + 1) % pathPts.length].y);
                   cutPage.drawLine({
-                    start: { x: slotX_pt + p1.x * slotW_pt, y: slotY_pt + (1 - p1.y) * slotH_pt },
-                    end: { x: slotX_pt + p2.x * slotW_pt, y: slotY_pt + (1 - p2.y) * slotH_pt },
+                    start: p1,
+                    end: p2,
                     thickness: 0.25,
                     color: rgb(1, 0, 1)
                   });
