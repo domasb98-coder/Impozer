@@ -10910,13 +10910,14 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
     const rawH = imgOrCanvas.naturalHeight || imgOrCanvas.videoHeight || imgOrCanvas.height || 0;
     if (!rawW || !rawH) return null;
 
-    const maxDim = 420;
-    const downScale = Math.min(1, maxDim / Math.max(rawW, rawH));
-    const w = Math.max(16, Math.round(rawW * downScale));
-    const h = Math.max(16, Math.round(rawH * downScale));
-
     const offsetMm = Number(opts && typeof opts === 'object' ? (opts.offsetMm ?? State.cutOffsetMm ?? 2) : (State.cutOffsetMm ?? 2)) || 0;
     const widthMm = Number(opts && typeof opts === 'object' ? (opts.widthMm ?? State.sourcePageWidth ?? 100) : (State.sourcePageWidth ?? 100)) || 100;
+    const heightMm = Number(opts && typeof opts === 'object' ? (opts.heightMm ?? State.sourcePageHeight ?? (widthMm * rawH / rawW)) : (State.sourcePageHeight ?? (widthMm * rawH / rawW))) || widthMm;
+    const longEdgeMm = Math.max(1, widthMm, heightMm);
+    const targetLongPx = Math.max(600, Math.min(1600, Math.round(longEdgeMm * 8)));
+    const scale = targetLongPx / Math.max(rawW, rawH);
+    const w = Math.max(16, Math.round(rawW * scale));
+    const h = Math.max(16, Math.round(rawH * scale));
     const pxPerMm = w / Math.max(1, widthMm);
     const offsetPx = offsetMm * pxPerMm;
     const pad = Math.max(8, Math.ceil(Math.max(0, offsetPx)) + 8);
@@ -11046,16 +11047,24 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
     }
 
     const offsetMask = new Uint8Array(total);
+    const distField = new Float32Array(total);
     if (offsetPx > 0.2) {
       const distSq = computeEdt2d(1);
-      const rSq = offsetPx * offsetPx;
-      for (let i = 0; i < total; i++) if (distSq[i] <= rSq) offsetMask[i] = 1;
+      for (let i = 0; i < total; i++) {
+        const sd = offsetPx - Math.sqrt(distSq[i]);
+        distField[i] = sd;
+        if (sd >= 0) offsetMask[i] = 1;
+      }
     } else if (offsetPx < -0.2) {
       const distSq = computeEdt2d(0);
-      const rSq = offsetPx * offsetPx;
-      for (let i = 0; i < total; i++) if (mask[i] === 1 && distSq[i] > rSq) offsetMask[i] = 1;
+      for (let i = 0; i < total; i++) {
+        const sd = (mask[i] === 1 ? Math.sqrt(distSq[i]) : 0) + offsetPx;
+        distField[i] = sd;
+        if (mask[i] === 1 && sd >= 0) offsetMask[i] = 1;
+      }
     } else {
       offsetMask.set(mask);
+      for (let i = 0; i < total; i++) distField[i] = mask[i] ? 0.5 : -0.5;
     }
 
     // 3. Outer Contour Only: Fill enclosed interior holes via border flood-fill
@@ -11088,12 +11097,14 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
       if (!exterior[i]) offsetMask[i] = 1;
     }
 
-    // 4. Connected-component labeling + Marching Squares outer boundary extraction for ALL islands
+    // 4. Connected-component labeling + Continuous EDT Marching Squares for ALL islands
     const minAreaPx = Math.max(4, Math.round(1.5 * pxPerMm * pxPerMm));
     const visited = new Uint8Array(total);
     const compQueue = new Int32Array(total);
     const compMask = new Uint8Array(total);
-    const rdpTol = Math.min(2.5, Math.max(0.6, 0.3 * pxPerMm));
+    const rdpTol = Math.max(0.5, 0.22 * pxPerMm);
+    const dedupTol = Math.max(0.15, 0.05 * pxPerMm);
+    const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
     function rdpSimplify(pts, eps) {
       if (pts.length <= 3) return pts;
@@ -11150,15 +11161,19 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
       let prevStep = 0;
       const maxSteps = pw * ph;
 
+      const fieldVal = (idx) => compMask[idx] ? Math.max(0.0001, distField[idx]) : Math.min(-0.0001, distField[idx]);
+
       for (let step = 0; step < maxSteps; step++) {
-        const tl = compMask[cy * pw + cx];
-        const tr = compMask[cy * pw + cx + 1];
-        const br = compMask[(cy + 1) * pw + cx + 1];
-        const bl = compMask[(cy + 1) * pw + cx];
+        const i0 = cy * pw + cx;
+        const i1 = i0 + 1;
+        const i3 = (cy + 1) * pw + cx;
+        const i2 = i3 + 1;
+        const tl = compMask[i0];
+        const tr = compMask[i1];
+        const br = compMask[i2];
+        const bl = compMask[i3];
         const code = (tl << 3) | (tr << 2) | (br << 1) | bl;
         if (code === 0 || code === 15) break;
-
-        rawPts.push({ x: cx + 0.5, y: cy + 0.5 });
 
         let nextDir = 0;
         if (code === 1 || code === 9 || code === 13) nextDir = 1; // Down
@@ -11167,6 +11182,27 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
         else if (code === 8 || code === 12 || code === 14) nextDir = 2; // Left
         else if (code === 5) nextDir = (prevStep === 0) ? 3 : 1;
         else if (code === 10) nextDir = (prevStep === 1) ? 0 : 2;
+
+        const v0 = fieldVal(i0), v1 = fieldVal(i1), v2 = fieldVal(i2), v3 = fieldVal(i3);
+        let ix = cx + 0.5, iy = cy + 0.5;
+        if (nextDir === 0) {
+          const denom = v1 - v2;
+          ix = cx + 1;
+          iy = cy + (Math.abs(denom) > 1e-6 ? clamp01(v1 / denom) : 0.5);
+        } else if (nextDir === 1) {
+          const denom = v3 - v2;
+          ix = cx + (Math.abs(denom) > 1e-6 ? clamp01(v3 / denom) : 0.5);
+          iy = cy + 1;
+        } else if (nextDir === 2) {
+          const denom = v0 - v3;
+          ix = cx;
+          iy = cy + (Math.abs(denom) > 1e-6 ? clamp01(v0 / denom) : 0.5);
+        } else {
+          const denom = v0 - v1;
+          ix = cx + (Math.abs(denom) > 1e-6 ? clamp01(v0 / denom) : 0.5);
+          iy = cy;
+        }
+        rawPts.push({ x: ix, y: iy });
 
         cx += msDirs[nextDir][0];
         cy += msDirs[nextDir][1];
@@ -11178,36 +11214,76 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
       for (let i = 0; i < compPixels.length; i++) compMask[compPixels[i]] = 0;
       if (rawPts.length < 3) continue;
 
-      // 5. Ramer-Douglas-Peucker simplification + closing-seam deduplication
-      const simplified = rdpSimplify(rawPts, rdpTol);
-      if (simplified.length > 3) {
-        const first = simplified[0];
-        const last = simplified[simplified.length - 1];
-        if (Math.hypot(last.x - first.x, last.y - first.y) < Math.max(1.0, rdpTol * 0.75)) {
-          simplified.pop();
+      // 5. 2-pass closed-loop Laplacian smoothing + RDP simplification + strict deduplication
+      let smoothed = rawPts;
+      for (let pass = 0; pass < 2; pass++) {
+        const len = smoothed.length;
+        const nextPts = new Array(len);
+        for (let i = 0; i < len; i++) {
+          const prev = smoothed[(i - 1 + len) % len];
+          const curr = smoothed[i];
+          const next = smoothed[(i + 1) % len];
+          nextPts[i] = {
+            x: 0.25 * prev.x + 0.5 * curr.x + 0.25 * next.x,
+            y: 0.25 * prev.y + 0.5 * curr.y + 0.25 * next.y
+          };
+        }
+        smoothed = nextPts;
+      }
+
+      const simplified = rdpSimplify(smoothed, rdpTol);
+      const deduped = [];
+      for (let i = 0; i < simplified.length; i++) {
+        const pt = simplified[i];
+        if (deduped.length === 0 || Math.hypot(pt.x - deduped[deduped.length - 1].x, pt.y - deduped[deduped.length - 1].y) >= dedupTol) {
+          deduped.push(pt);
         }
       }
-      if (simplified.length < 3) continue;
+      if (deduped.length > 3) {
+        const first = deduped[0];
+        const last = deduped[deduped.length - 1];
+        if (Math.hypot(last.x - first.x, last.y - first.y) < dedupTol) {
+          deduped.pop();
+        }
+      }
+      if (deduped.length < 3) continue;
 
       // Normalize back to [0..1] slot coordinates
-      const normPts = simplified.map(p => ({
+      const normPts = deduped.map(p => ({
         x: (p.x - pad) / w,
         y: (p.y - pad) / h
       }));
 
-      // 6. Catmull-Rom to Cubic Bezier conversion (clean modular wrap-around)
+      // 6. Clamped smooth Cubic Bezier conversion (tension 0.25, handle <= 0.33 * segLen, sharp corner guard)
       const n = normPts.length;
       const bezierSegments = [];
+      const cosSharp = Math.cos((110 * Math.PI) / 180);
+      const cornerFactor = (a, b, c) => {
+        const ux = b.x - a.x, uy = b.y - a.y;
+        const vx = c.x - b.x, vy = c.y - b.y;
+        const lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy);
+        if (lu < 1e-6 || lv < 1e-6) return 0;
+        const dot = (ux * vx + uy * vy) / (lu * lv);
+        // Interior angle < 110 deg means dot(u, v) < cos(70 deg) = -cos(110 deg)
+        return dot < -cosSharp ? 0.25 : 1.0;
+      };
       for (let i = 0; i < n; i++) {
         const p0 = normPts[(i - 1 + n) % n];
         const p1 = normPts[i];
         const p2 = normPts[(i + 1) % n];
         const p3 = normPts[(i + 2) % n];
+        const segLen = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        const t1x = p2.x - p0.x, t1y = p2.y - p0.y;
+        const t2x = p3.x - p1.x, t2y = p3.y - p1.y;
+        const l1 = Math.hypot(t1x, t1y) || 1;
+        const l2 = Math.hypot(t2x, t2y) || 1;
+        const h1 = Math.min(0.25 * segLen, 0.33 * segLen) * cornerFactor(p0, p1, p2);
+        const h2 = Math.min(0.25 * segLen, 0.33 * segLen) * cornerFactor(p1, p2, p3);
         bezierSegments.push({
-          cp1x: p1.x + (p2.x - p0.x) / 6,
-          cp1y: p1.y + (p2.y - p0.y) / 6,
-          cp2x: p2.x - (p3.x - p1.x) / 6,
-          cp2y: p2.y - (p3.y - p1.y) / 6,
+          cp1x: p1.x + (t1x / l1) * h1,
+          cp1y: p1.y + (t1y / l1) * h1,
+          cp2x: p2.x - (t2x / l2) * h2,
+          cp2y: p2.y - (t2y / l2) * h2,
           x: p2.x,
           y: p2.y
         });
