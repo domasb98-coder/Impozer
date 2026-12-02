@@ -6446,15 +6446,27 @@ function renderImpositionCanvas() {
         ctx.strokeRect(trimXPx, trimYPx, trimWPx, trimHPx);
         ctx.setLineDash([]);
 
+        const selectVal = (typeof UI !== 'undefined' && UI.selectContourMode) ? UI.selectContourMode.value : State.contourMode;
+        const isShapeContour = (selectVal === 'shape' || State.contourMode !== 'box');
         const cachedImg = (typeof touchBitmapCacheLru === 'function') ? touchBitmapCacheLru(pageNum) : State.pageRenderCache[pageNum];
-        if (State.contourMode !== 'box' && cachedImg && typeof window.updateCachedAlphaContour === 'function') {
+        if (isShapeContour && cachedImg && typeof window.updateCachedAlphaContour === 'function') {
           window.updateCachedAlphaContour(cachedImg, pageNum);
+        }
+
+        const activePts = stateRef.cachedContourPoints || [];
+        if (idx === 0) {
+          console.log('[Contour ACTIVE]', {
+            selectVal,
+            fgPixels: State._lastContourFgPixels ?? null,
+            totalPixels: State._lastContourTotalPixels ?? null,
+            points: activePts.length
+          });
         }
 
         ctx.save();
         ctx.translate(slotCenterX, slotCenterY);
         ctx.rotate((totalRot * Math.PI) / 180);
-        if (stateRef.cachedContourPoints && stateRef.cachedContourPoints.length >= 3 && State.contourMode !== 'box') {
+        if (activePts.length >= 3 && isShapeContour) {
           drawSlotCutContour(ctx, { x: -srcWPx / 2, y: -srcHPx / 2, width: srcWPx, height: srcHPx });
         } else {
           drawCutContour(ctx, -srcWPx / 2 - cutOffPx, -srcHPx / 2 - cutOffPx, srcWPx + cutOffPx * 2, srcHPx + cutOffPx * 2, { width: srcWPx });
@@ -11153,6 +11165,10 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
       });
     }
     normPts.bezierSegments = bezierSegments;
+    if (typeof State !== 'undefined') {
+      State._lastContourFgPixels = fgPixels;
+      State._lastContourTotalPixels = w * h;
+    }
     console.log('[Contour]', {
       page: (opts && opts.page) || 1,
       w,
