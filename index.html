@@ -818,11 +818,11 @@
                 <span class="font-semibold text-[#e5e5e5] truncate">Pjovimo žymės</span>
               </label>
               <label class="flex items-center gap-1.5 cursor-pointer" title="Minimalios žymės tik išoriniame lanko perimetre (be vidinių žymių tarpuose)">
-                <input type="checkbox" id="checkMinimalCrops" checked class="rounded-[2px]">
+                <input type="checkbox" id="checkMinimalCrops" class="rounded-[2px]">
                 <span id="labelMinimalCrops" class="text-[#e5e5e5] truncate">Perimetras</span>
               </label>
               <label class="flex items-center gap-1.5 cursor-pointer col-span-2" title="Giljotinos pjūviai visiems stulpeliams ir eilutėms išoriniame lanko perimetre">
-                <input type="checkbox" id="chkIndividualMarks" class="rounded-[2px]">
+                <input type="checkbox" id="chkIndividualMarks" checked class="rounded-[2px]">
                 <span class="text-[#e5e5e5] truncate">Giljotinos pjūviai (visi stulp./eil.)</span>
               </label>
               <label class="flex items-center gap-1.5 cursor-pointer">
@@ -1231,14 +1231,14 @@ const State = window.State = {
   clipBleedToGutter: true,
   bookletZeroSpineBleed: true,
 
-  // Default marks: minimal perimeter cropMarks enabled
+  // Default marks: exterior guillotine row/column cut ticks enabled
   cropMarks: true,
   marksEnabled: true,
-  marksMinimal: true,
-  marksEachItem: false,
-  marksMode: 'minimal',
-  cropMarksMode: 'minimal',
-  individualMarks: false,
+  marksMinimal: false,
+  marksEachItem: true,
+  marksMode: 'guillotine',
+  cropMarksMode: 'all',
+  individualMarks: true,
   cropStyle: 'corner',
   cropOffsetOrigin: 'trim',
   cropWeight: 0.25,
@@ -3372,8 +3372,12 @@ function recalculateImposition() {
   const rawW = Number(state.originalPageWidth) || Number(State.originalPageWidth) || Number(state.sourcePageWidth) || Number(state.pdfPages?.[0]?.widthMm) || Number(state.product?.width) || 148;
   const rawH = Number(state.originalPageHeight) || Number(State.originalPageHeight) || Number(state.sourcePageHeight) || Number(state.pdfPages?.[0]?.heightMm) || Number(state.product?.height) || 210;
 
-  const gutY = Math.max(0, Number(state.gutterY) || 0);
-  const gutX = Math.max(0, Number(state.gutterX) || 0);
+  const gutXInput = (typeof UI !== 'undefined' && UI.inputGutterX) || document.getElementById('gutterX') || document.getElementById('inputGutterX');
+  const gutYInput = (typeof UI !== 'undefined' && UI.inputGutterY) || document.getElementById('gutterY') || document.getElementById('inputGutterY');
+  const rawGutX = state.gutterX ?? State.gutterX ?? (gutXInput ? gutXInput.value : 2);
+  const rawGutY = state.gutterY ?? State.gutterY ?? (gutYInput ? gutYInput.value : 2);
+  const gutY = Math.max(0, Number(rawGutY) || 0);
+  const gutX = Math.max(0, Number(rawGutX) || 0);
 
   // Never arbitrarily overwrite cols and rows with max capacity here
   state.cols = Math.max(1, Number(state.cols) || Number(State.cols) || 1);
@@ -3534,6 +3538,7 @@ function recalculateImposition() {
     const maxYLimit = Math.max(marginTop + 10, sheetH - marginBottom);
 
     let sheetIndex = 0;
+    let stripRow = 0;
     let curY = marginTop;
     let stripY = marginTop;
     let stripH = 0;
@@ -3556,6 +3561,7 @@ function recalculateImposition() {
         // Fresh strip
         if (curY + item.slotH > maxYLimit + 0.05 && sheetFrontArr.length > 0) {
           sheetIndex++;
+          stripRow = 0;
           sheetFrontArr = getSheetFrontArr(sheetIndex);
           curY = marginTop;
         }
@@ -3574,22 +3580,26 @@ function recalculateImposition() {
         // Sub-column vertical stacking inside the current horizontal guillotine strip
         placedX = subCol.x;
         placedY = subCol.nextY;
-        subCol.nextY += item.slotH + gutY;
+        subCol.nextY = placedY + item.slotH + gutY;
+        stripH = Math.max(stripH, (placedY - stripY) + item.slotH);
       } else if (curX + item.slotW <= maxXLimit + 0.05 && item.slotH <= stripH + 0.05) {
         // Place horizontally to the right in the same strip
         placedX = curX;
         placedY = stripY;
+        stripH = Math.max(stripH, item.slotH);
         subCol = { x: curX, w: item.slotW, nextY: stripY + item.slotH + gutY };
         curX += item.slotW + gutX;
       } else {
         // Close current strip with straight horizontal cut line and open a new strip
         curY = stripY + stripH + gutY;
+        stripRow++;
         stripH = 0;
         curX = marginLeft;
         subCol = null;
 
         if (curY + item.slotH > maxYLimit + 0.05 && sheetFrontArr.length > 0) {
           sheetIndex++;
+          stripRow = 0;
           sheetFrontArr = getSheetFrontArr(sheetIndex);
           curY = marginTop;
         }
@@ -3608,7 +3618,7 @@ function recalculateImposition() {
         sheetIndex,
         side: 'front',
         col: sheetFrontArr.length,
-        row: 0,
+        row: stripRow,
         page: item.front.pageNumber,
         pageNum: item.front.pageNumber,
         rotation: item.rot,
@@ -4769,11 +4779,12 @@ function loadDemoSticker() {
 // Prepress Optimization & Sheet Capacity Algorithms
 // =============================================================
 
-// 1. SET DEFAULT BLEED (2mm) AND MINIMAL MARKS ON INITIALIZATION:
+// 1. SET DEFAULT BLEED (2mm) AND EXTERIOR GUILLOTINE MARKS ON INITIALIZATION:
 if (typeof state !== 'undefined') {
   state.bleed = 2;
-  state.marksMinimal = true;
-  state.marksEachItem = false;
+  state.marksMinimal = false;
+  state.marksEachItem = true;
+  state.individualMarks = true;
 }
 
 function forceSystemDefaults() {
@@ -4787,14 +4798,14 @@ function forceSystemDefaults() {
     }
   });
 
-  // Set Minimal Marks = true, Individual Marks = false
+  // Set Minimal Marks = false, Guillotine Exterior Cuts = true
   document.querySelectorAll('input[type="checkbox"]').forEach(chk => {
     const text = (chk.parentElement?.textContent || chk.closest('label')?.textContent || '').toLowerCase();
     if (text.includes('minimal') || chk.id === 'checkMinimalCrops') {
-      chk.checked = true;
-    }
-    if (text.includes('atskiros') || text.includes('individual') || chk.id === 'chkIndividualMarks') {
       chk.checked = false;
+    }
+    if (text.includes('giljotinos') || text.includes('guillotine') || text.includes('atskiros') || text.includes('individual') || chk.id === 'chkIndividualMarks') {
+      chk.checked = true;
     }
   });
 
@@ -4808,14 +4819,16 @@ function forceSystemDefaults() {
   if (bleedBadgeEl) bleedBadgeEl.textContent = '2.0 mm';
 
   state.bleed = 2;
-  state.marksMinimal = true;
-  state.marksEachItem = false;
-  state.marksMode = 'minimal';
+  state.marksMinimal = false;
+  state.marksEachItem = true;
+  state.individualMarks = true;
+  state.marksMode = 'guillotine';
   State.bleedMm = 2;
-  State.marksMinimal = true;
-  State.marksEachItem = false;
-  State.marksMode = 'minimal';
-  State.cropMarksMode = 'minimal';
+  State.marksMinimal = false;
+  State.marksEachItem = true;
+  State.individualMarks = true;
+  State.marksMode = 'guillotine';
+  State.cropMarksMode = 'all';
 }
 window.forceSystemDefaults = forceSystemDefaults;
 forceSystemDefaults();
@@ -5114,9 +5127,36 @@ async function renderPdfPageToCache(pageNum) {
     offscreen.height = Math.max(1, Math.round(viewport.height));
     const ctx = offscreen.getContext('2d');
     await page.render({ canvasContext: ctx, viewport, background: 'rgba(0,0,0,0)' }).promise;
-    putBitmapCacheLru(pageNum, offscreen);
+
+    let finalCanvas = offscreen;
+    if (pageMeta && pageMeta.clipBoxPt && typeof viewport.convertToViewportRectangle === 'function') {
+      const clip = pageMeta.clipBoxPt;
+      const vb = Array.isArray(page.view) && page.view.length === 4 ? page.view : null;
+      const vbW = vb ? Math.abs(vb[2] - vb[0]) : 0;
+      const vbH = vb ? Math.abs(vb[3] - vb[1]) : 0;
+      const clipW = clip.right - clip.left;
+      const clipH = clip.top - clip.bottom;
+      const needsTrimCrop = !vb || (clipW < vbW - 0.5) || (clipH < vbH - 0.5);
+      if (needsTrimCrop && clipW > 0 && clipH > 0) {
+        const rect = viewport.convertToViewportRectangle([clip.left, clip.bottom, clip.right, clip.top]);
+        const rx = Math.max(0, Math.round(Math.min(rect[0], rect[2])));
+        const ry = Math.max(0, Math.round(Math.min(rect[1], rect[3])));
+        const rw = Math.max(1, Math.min(offscreen.width - rx, Math.round(Math.abs(rect[2] - rect[0]))));
+        const rh = Math.max(1, Math.min(offscreen.height - ry, Math.round(Math.abs(rect[3] - rect[1]))));
+        if (rw > 1 && rh > 1 && (rw < offscreen.width - 1 || rh < offscreen.height - 1)) {
+          const trimmed = document.createElement('canvas');
+          trimmed.width = rw;
+          trimmed.height = rh;
+          const tctx = trimmed.getContext('2d');
+          tctx.drawImage(offscreen, rx, ry, rw, rh, 0, 0, rw, rh);
+          finalCanvas = trimmed;
+        }
+      }
+    }
+
+    putBitmapCacheLru(pageNum, finalCanvas);
     if (pageNum === 1 && typeof window.updateCachedAlphaContour === 'function') {
-      window.updateCachedAlphaContour(offscreen);
+      window.updateCachedAlphaContour(finalCanvas);
     }
   } catch (err) {
     console.warn(`Error rendering page ${pageNum} to cache:`, err);
@@ -6367,6 +6407,66 @@ function openSlotModalForCell(c, r) {
 // =============================================================
 
 /**
+ * Resolves a PDF page's effective trim clipping box in raw PDF points:
+ * prefers TrimBox (if valid and smaller than MediaBox), falling back to CropBox, then MediaBox.
+ */
+function getPreferredPdfPageBox(pdfPage) {
+  let mediaBox = null;
+  try { mediaBox = pdfPage.getMediaBox(); } catch (_) {}
+  let cropBox = null;
+  try { cropBox = pdfPage.getCropBox(); } catch (_) {}
+  let trimBox = null;
+  try { trimBox = pdfPage.getTrimBox(); } catch (_) {}
+
+  const isValidBox = (b) => b && Number(b.width) > 0 && Number(b.height) > 0;
+  const isSmallerThanMedia = (b) => {
+    if (!isValidBox(b) || !isValidBox(mediaBox)) return false;
+    return (Number(b.width) < Number(mediaBox.width) - 0.1) || (Number(b.height) < Number(mediaBox.height) - 0.1);
+  };
+
+  let chosen = null;
+  let boxType = 'MediaBox';
+  if (isValidBox(trimBox) && (!isValidBox(mediaBox) || isSmallerThanMedia(trimBox))) {
+    chosen = trimBox;
+    boxType = 'TrimBox';
+  } else if (isValidBox(cropBox) && (!isValidBox(mediaBox) || isSmallerThanMedia(cropBox))) {
+    chosen = cropBox;
+    boxType = 'CropBox';
+  } else if (isValidBox(trimBox)) {
+    chosen = trimBox;
+    boxType = 'TrimBox';
+  } else if (isValidBox(cropBox)) {
+    chosen = cropBox;
+    boxType = 'CropBox';
+  } else if (isValidBox(mediaBox)) {
+    chosen = mediaBox;
+    boxType = 'MediaBox';
+  } else {
+    const sz = pdfPage.getSize();
+    chosen = { x: 0, y: 0, width: Number(sz?.width) || 419.53, height: Number(sz?.height) || 595.28 };
+    boxType = 'Size';
+  }
+
+  const x = Number(chosen.x) || 0;
+  const y = Number(chosen.y) || 0;
+  const width = Number(chosen.width) || 419.53;
+  const height = Number(chosen.height) || 595.28;
+
+  return {
+    x,
+    y,
+    width,
+    height,
+    left: x,
+    bottom: y,
+    right: x + width,
+    top: y + height,
+    boxType
+  };
+}
+window.getPreferredPdfPageBox = getPreferredPdfPageBox;
+
+/**
  * Handles single or multi-file (300+ PDFs / images) upload without eagerly rendering thumbnails.
  * Stores each file's raw bytes once in State.sourceFiles and preserves exact native mm dimensions per page.
  */
@@ -6565,26 +6665,16 @@ async function handlePdfUpload(fileOrFiles) {
           const pdfPages = loadedPdf.getPages();
           for (let pIdx = 0; pIdx < pdfPages.length; pIdx++) {
             const p = pdfPages[pIdx];
-            let box = null;
-            try { box = p.getTrimBox(); } catch (_) {}
-            if (!box || box.width <= 0 || box.height <= 0) {
-              try { box = p.getCropBox(); } catch (_) {}
-            }
-            if (!box || box.width <= 0 || box.height <= 0) {
-              try { box = p.getMediaBox(); } catch (_) {}
-            }
-            if (!box || box.width <= 0 || box.height <= 0) {
-              box = p.getSize();
-            }
-            let ptW = Number(box.width) || 419.53;
-            let ptH = Number(box.height) || 595.28;
+            const boxInfo = getPreferredPdfPageBox(p);
+            let ptW = Number(boxInfo.width) || 419.53;
+            let ptH = Number(boxInfo.height) || 595.28;
             let pageRotAngle = 0;
             try { pageRotAngle = ((p.getRotation()?.angle || 0) % 360 + 360) % 360; } catch (_) {}
             if (pageRotAngle === 90 || pageRotAngle === 270) {
               const tmp = ptW; ptW = ptH; ptH = tmp;
             }
-            const wMm = Math.max(5, Math.round(((ptW * 25.4) / 72) * 10) / 10);
-            const hMm = Math.max(5, Math.round(((ptH * 25.4) / 72) * 10) / 10);
+            const wMm = Math.max(5, Math.round(((ptW * 25.4) / 72) * 100) / 100);
+            const hMm = Math.max(5, Math.round(((ptH * 25.4) / 72) * 100) / 100);
             globalPageNum++;
             indexedPages.push({
               id: `${fileId}_p${pIdx + 1}`,
@@ -6594,6 +6684,13 @@ async function handlePdfUpload(fileOrFiles) {
               sourcePageIdx: pIdx,
               sourceType: 'pdf',
               sourceRotation: pageRotAngle,
+              clipBoxPt: {
+                left: boxInfo.left,
+                bottom: boxInfo.bottom,
+                right: boxInfo.right,
+                top: boxInfo.top
+              },
+              clipBoxType: boxInfo.boxType,
               width: wMm,
               height: hMm,
               widthMm: wMm,
@@ -7437,7 +7534,7 @@ function cacheDomElements() {
   ];
 
   ids.forEach(id => {
-    UI[id] = document.getElementById(id);
+    UI[id] = document.getElementById(id) || document.querySelector(`[data-alias="${id}"]`);
   });
 }
 
@@ -9114,17 +9211,20 @@ function setupEventListeners() {
     if (chkEachItem) chkEachItem.id = 'chkIndividualMarks';
     if (chkMainCrop) chkMainCrop.id = 'checkCropMarks';
 
-    // Default initial state once: Minimal Marks ON, Guillotine Cuts OFF
+    // Default initial state once: Minimal Marks OFF, Exterior Guillotine Cuts ON
     if (!window.__initialMarksDefaultsApplied) {
       window.__initialMarksDefaultsApplied = true;
-      if (chkMinimal) chkMinimal.checked = true;
-      if (chkEachItem) chkEachItem.checked = false;
-      state.marksMinimal = true;
-      State.marksMinimal = true;
-      state.marksEachItem = false;
-      State.marksEachItem = false;
-      state.individualMarks = false;
-      State.individualMarks = false;
+      if (chkMinimal) chkMinimal.checked = false;
+      if (chkEachItem) chkEachItem.checked = true;
+      state.marksMinimal = false;
+      State.marksMinimal = false;
+      state.marksEachItem = true;
+      State.marksEachItem = true;
+      state.individualMarks = true;
+      State.individualMarks = true;
+      state.marksMode = 'guillotine';
+      State.marksMode = 'guillotine';
+      State.cropMarksMode = 'all';
     }
 
     function syncMarksStateFromDOM() {
@@ -10071,11 +10171,24 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
     if (activeSlots.length === 0) return;
 
     const ptPerMm = 72 / 25.4;
-    const cropLength = Number(state.marks?.length ?? state.markLength ?? State.cropLength ?? 5);
-    const cropOffset = Number(state.marks?.offset ?? state.markOffset ?? State.cropOffset ?? 2);
+    const cropLength = Math.max(1, Number(state.marks?.length ?? state.markLength ?? State.cropLength ?? 5) || 5);
+    const cropOffset = Math.max(0, Number(state.marks?.offset ?? state.markOffset ?? State.cropOffset ?? 2) || 2);
     const baseBleed = Number(state.bleed ?? State.bleedMm ?? 2);
 
     const roundMm = val => Math.round(Number(val) * 100) / 100;
+    const dedupeCoords = (values, tol = 0.2) => {
+      const sorted = values
+        .map(v => roundMm(v))
+        .filter(v => Number.isFinite(v))
+        .sort((a, b) => a - b);
+      const result = [];
+      for (const v of sorted) {
+        if (result.length === 0 || (v - result[result.length - 1]) > tol) {
+          result.push(v);
+        }
+      }
+      return result;
+    };
 
     // 1. Gather all active item trim boxes (x1, y1, x2, y2) and per-slot bleeds in mm
     const itemBoxes = activeSlots.map(slot => {
@@ -10110,28 +10223,34 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
     const outerBleedTop = Math.max(0, ...itemBoxes.filter(b => Math.abs(b.y1 - blockMinY) <= eps).map(b => b.bleedTop));
     const outerBleedBottom = Math.max(0, ...itemBoxes.filter(b => Math.abs(b.y2 - blockMaxY) <= eps).map(b => b.bleedBottom));
 
-    // 4. Determine Minimal Marks vs Guillotine Cuts (All rows & cols)
+    // 4. Determine Minimal Marks vs Exterior Guillotine Row/Column Cuts
+    // Mixed-size strips always emit exterior row/col guillotine ticks; uniform grids follow GUI toggle.
     const chkMinimal = document.getElementById('checkMinimalCrops');
     const chkGuillotine = document.getElementById('chkIndividualMarks') || document.getElementById('checkIndividualMarks');
-    const isMinimal = chkMinimal
-      ? (Boolean(chkMinimal.checked) && !(chkGuillotine && chkGuillotine.checked))
-      : Boolean(state.marksMinimal && !state.marksEachItem && !state.individualMarks);
+    const refW = itemBoxes[0].x2 - itemBoxes[0].x1;
+    const refH = itemBoxes[0].y2 - itemBoxes[0].y1;
+    const hasMixedSheetItems = Boolean(State.hasMixedSizes) || itemBoxes.some(b =>
+      Math.abs((b.x2 - b.x1) - refW) > 0.2 || Math.abs((b.y2 - b.y1) - refH) > 0.2
+    );
+    const isMinimal = hasMixedSheetItems
+      ? false
+      : (chkMinimal
+          ? (Boolean(chkMinimal.checked) && !(chkGuillotine && chkGuillotine.checked))
+          : Boolean(state.marksMinimal && !state.marksEachItem && !state.individualMarks));
 
     let uniqueX, uniqueY;
     if (isMinimal) {
-      uniqueX = [roundMm(blockMinX), roundMm(blockMaxX)];
-      uniqueY = [roundMm(blockMinY), roundMm(blockMaxY)];
+      uniqueX = dedupeCoords([blockMinX, blockMaxX], 0.2);
+      uniqueY = dedupeCoords([blockMinY, blockMaxY], 0.2);
     } else {
-      const xSet = new Set();
-      const ySet = new Set();
+      const rawX = [];
+      const rawY = [];
       itemBoxes.forEach(b => {
-        xSet.add(roundMm(b.x1));
-        xSet.add(roundMm(b.x2));
-        ySet.add(roundMm(b.y1));
-        ySet.add(roundMm(b.y2));
+        rawX.push(b.x1, b.x2);
+        rawY.push(b.y1, b.y2);
       });
-      uniqueX = Array.from(xSet).sort((a, b) => a - b);
-      uniqueY = Array.from(ySet).sort((a, b) => a - b);
+      uniqueX = dedupeCoords(rawX, 0.2);
+      uniqueY = dedupeCoords(rawY, 0.2);
     }
 
     const weightPt = Number(State.cropWeight) || 0.25;
@@ -10158,10 +10277,16 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
     }
 
     // 5. Project all ticks strictly outside the outer block perimeter (ZERO interior marks)
-    const topStartY = blockMinY - outerBleedTop - cropOffset;
-    const bottomStartY = blockMaxY + outerBleedBottom + cropOffset;
-    const leftStartX = blockMinX - outerBleedLeft - cropOffset;
-    const rightStartX = blockMaxX + outerBleedRight + cropOffset;
+    const useBleedOrigin = (State.cropOffsetOrigin === 'bleed') || (!isPdf && Boolean(State.bleedArtwork));
+    const effBleedLeft = useBleedOrigin ? outerBleedLeft : 0;
+    const effBleedRight = useBleedOrigin ? outerBleedRight : 0;
+    const effBleedTop = useBleedOrigin ? outerBleedTop : 0;
+    const effBleedBottom = useBleedOrigin ? outerBleedBottom : 0;
+
+    const topStartY = blockMinY - effBleedTop - cropOffset;
+    const bottomStartY = blockMaxY + effBleedBottom + cropOffset;
+    const leftStartX = blockMinX - effBleedLeft - cropOffset;
+    const rightStartX = blockMaxX + effBleedRight + cropOffset;
 
     uniqueX.forEach(cutX => {
       // Top margin tick (extending upward)
@@ -10637,7 +10762,16 @@ window.downloadImpositionPDF = async function() {
     if (srcDoc && srcDoc.getPageCount() > 0) {
       const safeIdx = Math.min(Math.max(0, srcPageIdx), srcDoc.getPageCount() - 1);
       try {
-        const [emb] = await outPdf.embedPdf(srcDoc, [safeIdx]);
+        const srcPage = srcDoc.getPage(safeIdx);
+        const boxInfo = (typeof window.getPreferredPdfPageBox === 'function')
+          ? window.getPreferredPdfPageBox(srcPage)
+          : null;
+        const clipBox = (pageMeta && pageMeta.clipBoxPt)
+          ? pageMeta.clipBoxPt
+          : (boxInfo ? { left: boxInfo.left, bottom: boxInfo.bottom, right: boxInfo.right, top: boxInfo.top } : undefined);
+        const emb = clipBox
+          ? await outPdf.embedPage(srcPage, clipBox)
+          : await outPdf.embedPage(srcPage);
         embeddedPagesCache.set(cacheKey, emb);
         return { kind: 'pdf', asset: emb };
       } catch (err) {

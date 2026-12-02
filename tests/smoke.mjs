@@ -23,6 +23,14 @@ async function createSyntheticPdf(filePath, specs) {
   const doc = await PDFDocument.create();
   for (const spec of specs) {
     const page = doc.addPage([mmToPt(spec.rawW), mmToPt(spec.rawH)]);
+    if (spec.trimBox) {
+      page.setTrimBox(
+        mmToPt(spec.trimBox.x),
+        mmToPt(spec.trimBox.y),
+        mmToPt(spec.trimBox.w),
+        mmToPt(spec.trimBox.h)
+      );
+    }
     if (spec.rotate) {
       page.setRotation(degrees(spec.rotate));
     }
@@ -52,8 +60,8 @@ async function generateStressPdfs() {
     {
       name: 'mixed_90x50.pdf',
       pages: [
-        { rawW: 90, rawH: 50, rotate: 0, label: '90x50 #1' },
-        { rawW: 90, rawH: 50, rotate: 0, label: '90x50 #2' },
+        { rawW: 110, rawH: 70, trimBox: { x: 10, y: 10, w: 90, h: 50 }, rotate: 0, label: '90x50 Trim #1' },
+        { rawW: 110, rawH: 70, trimBox: { x: 10, y: 10, w: 90, h: 50 }, rotate: 0, label: '90x50 Trim #2' },
       ],
     },
     {
@@ -129,20 +137,55 @@ async function run() {
       { timeout: 20000 }
     );
 
-    // Spy on PDFLib.PDFPage.prototype.drawPage to verify uniform xScale === yScale
+    // Spy on PDFLib embedPage, drawPage, and drawLine to verify TrimBox clipping, uniform scaling, and exterior marks
     await page.evaluate(() => {
       window.__drawPageCalls = [];
+      window.__embedPageCalls = [];
+      window.__drawLineCalls = [];
+      const docProto = window.PDFLib?.PDFDocument?.prototype;
+      if (docProto && !docProto.__smokeEmbedWrapped) {
+        const origEmbedPage = docProto.embedPage;
+        docProto.embedPage = async function(sourcePage, boundingBox, transformationMatrix) {
+          const emb = await origEmbedPage.call(this, sourcePage, boundingBox, transformationMatrix);
+          window.__embedPageCalls.push({
+            hasBoundingBox: Boolean(boundingBox),
+            embW: emb.width,
+            embH: emb.height,
+          });
+          return emb;
+        };
+        docProto.__smokeEmbedWrapped = true;
+      }
       const proto = window.PDFLib?.PDFPage?.prototype;
       if (proto && !proto.__smokeWrapped) {
+        const pageMap = new WeakMap();
+        let nextPageSeq = 0;
+        const getPageSeq = (pg) => {
+          if (!pageMap.has(pg)) pageMap.set(pg, nextPageSeq++);
+          return pageMap.get(pg);
+        };
         const origDrawPage = proto.drawPage;
         proto.drawPage = function(embeddedPage, options = {}) {
           window.__drawPageCalls.push({
+            pageSeq: getPageSeq(this),
             hasWidth: options && Object.prototype.hasOwnProperty.call(options, 'width') && options.width !== undefined,
             hasHeight: options && Object.prototype.hasOwnProperty.call(options, 'height') && options.height !== undefined,
             xScale: options?.xScale,
             yScale: options?.yScale,
           });
           return origDrawPage.call(this, embeddedPage, options);
+        };
+        const origDrawLine = proto.drawLine;
+        proto.drawLine = function(options = {}) {
+          window.__drawLineCalls.push({
+            pageSeq: getPageSeq(this),
+            x1: options?.start?.x,
+            y1: options?.start?.y,
+            x2: options?.end?.x,
+            y2: options?.end?.y,
+            thickness: options?.thickness,
+          });
+          return origDrawLine.call(this, options);
         };
         proto.__smokeWrapped = true;
       }
@@ -172,14 +215,21 @@ async function run() {
         pdfPagesLen: Array.isArray(s.pdfPages) ? s.pdfPages.length : 0,
         totalSheets: Number(s.totalSheets) || 0,
         globalRot: Number(s.globalRot || 0),
+        gutterY: Number(s.gutterY ?? 0),
+        sheetHeight: Number(s.sheet?.height || s.sheetHeight || 450),
         pdfPagesMeta: (s.pdfPages || []).map((p) => ({
           pageNumber: p.pageNumber,
           widthMm: Number(p.widthMm ?? p.width),
           heightMm: Number(p.heightMm ?? p.height),
+          clipBoxType: p.clipBoxType || '',
         })),
         slots: (s.slots || []).map((sl) => ({
           id: sl.id,
+          sheetIndex: Number(sl.sheetIndex || 0),
+          side: sl.side || 'front',
           page: sl.page,
+          x: Number(sl.x),
+          y: Number(sl.y),
           width: Number(sl.width),
           height: Number(sl.height),
           rotation: Number(sl.rotation || 0),
@@ -248,6 +298,71 @@ async function run() {
         exportedBytes.length > 0 && exportedPageCount === uploadState.totalSheets,
         `bytes=${exportedBytes.length}, pages=${exportedPageCount}/${uploadState.totalSheets}`
       );
+
+      const trimClippedMeta = uploadState.pdfPagesMeta.filter((p) => p.pageNumber <= 2);
+      const trimMetaOk = trimClippedMeta.length === 2 && trimClippedMeta.every((p) => Math.abs(p.widthMm - 90) <= 0.2 && Math.abs(p.heightMm - 50) <= 0.2 && p.clipBoxType === 'TrimBox');
+      const embedCalls = await page.evaluate(() => window.__embedPageCalls || []);
+      const embedTrimOk = embedCalls.length >= 2 && embedCalls.every((c) => c.hasBoundingBox) && embedCalls.some((c) => Math.abs((c.embW * 25.4 / 72) - 90) <= 0.2 && Math.abs((c.embH * 25.4 / 72) - 50) <= 0.2);
+      record(
+        'TrimBox Clipping & Size',
+        trimMetaOk && embedTrimOk,
+        `trimMeta=${trimMetaOk}, clippedEmbeds=${embedCalls.filter((c) => c.hasBoundingBox).length}/${embedCalls.length}`
+      );
+
+      const lineCalls = await page.evaluate(() => window.__drawLineCalls || []);
+      const linesByPage = new Map();
+      lineCalls.forEach((l) => {
+        if (!linesByPage.has(l.pageSeq)) linesByPage.set(l.pageSeq, []);
+        linesByPage.get(l.pageSeq).push(l);
+      });
+      const interiorLines = [];
+      let totalExteriorTicks = 0;
+      for (const [sIdx, lines] of linesByPage.entries()) {
+        const sSlots = uploadState.slots.filter((sl) => !sl.deleted && sl.sheetIndex === sIdx && sl.side === 'front');
+        if (sSlots.length === 0) continue;
+        const bMinX = Math.min(...sSlots.map((sl) => sl.x));
+        const bMaxX = Math.max(...sSlots.map((sl) => sl.x + sl.width));
+        const bMinY = Math.min(...sSlots.map((sl) => sl.y));
+        const bMaxY = Math.max(...sSlots.map((sl) => sl.y + sl.height));
+        lines.forEach((l) => {
+          totalExteriorTicks++;
+          const mx = (l.x1 + l.x2) / 2 / MM_TO_PT;
+          const myTop = uploadState.sheetHeight - ((l.y1 + l.y2) / 2 / MM_TO_PT);
+          if (mx > bMinX + 0.5 && mx < bMaxX - 0.5 && myTop > bMinY + 0.5 && myTop < bMaxY - 0.5) {
+            interiorLines.push({ sIdx, mx, myTop });
+          }
+        });
+      }
+      record(
+        'Exterior Guillotine Marks',
+        totalExteriorTicks > 8 && interiorLines.length === 0,
+        `ticks=${totalExteriorTicks}, interior=${interiorLines.length}`
+      );
+
+      // Verify row vertical gaps never overlap/compress below configured gutterY
+      let rowGapViolations = 0;
+      const bySheet = new Map();
+      uploadState.slots.filter((sl) => !sl.deleted && sl.side === 'front').forEach((sl) => {
+        if (!bySheet.has(sl.sheetIndex)) bySheet.set(sl.sheetIndex, []);
+        bySheet.get(sl.sheetIndex).push(sl);
+      });
+      for (const sSlots of bySheet.values()) {
+        for (let i = 0; i < sSlots.length; i++) {
+          for (let j = i + 1; j < sSlots.length; j++) {
+            const a = sSlots[i], b = sSlots[j];
+            const xOverlap = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 0.1;
+            if (!xOverlap) continue;
+            const yGap = a.y < b.y ? (b.y - (a.y + a.height)) : (a.y - (b.y + b.height));
+            if (yGap < uploadState.gutterY - 0.05) rowGapViolations++;
+          }
+        }
+      }
+      record(
+        'Consistent Row Gutter',
+        rowGapViolations === 0,
+        `gutterY=${uploadState.gutterY}mm, violations=${rowGapViolations}`
+      );
+
       record(
         'drawPage() Uniform Scale',
         drawCalls.length > 0 && badDrawCalls.length === 0,
