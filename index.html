@@ -284,6 +284,11 @@
         <svg class="pp-icon w-2.5 h-2.5 text-[#999999]" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
       </button>
 
+      <button id="btnOpenCropModal" type="button" onclick="if (typeof window.openImportCropModal === 'function') window.openImportCropModal(0)" class="h-[24px] flex items-center gap-1 px-2 bg-[#262626] hover:bg-[#424242] text-[#e5e7eb] border border-[#474747] rounded-[2px] text-[11px] font-medium transition cursor-pointer whitespace-nowrap" title="Apkarpyti įkeltą failą (Import Preview & Crop)">
+        <svg class="pp-icon w-3 h-3" viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>
+        <span>Crop</span>
+      </button>
+
       <button id="btnResetAll" type="button" class="h-[24px] flex items-center gap-1.5 px-2.5 bg-transparent hover:bg-[rgba(239,68,68,0.16)] text-[#f87171] border border-[rgba(248,113,113,0.35)] rounded-[2px] text-[11px] font-medium transition cursor-pointer whitespace-nowrap" title="Reset (Atstatyti visus nustatymus į pradinius)">
         <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
         <span>Reset</span>
@@ -463,7 +468,351 @@
             }
           });
         };
-      </script>
+    /* ==========================================================================
+   10. INTERACTIVE SOURCE PREVIEW & CROP MODAL ENGINE
+   ========================================================================== */
+(function initImportCropController() {
+  const modal = document.getElementById('importCropModal');
+  const canvas = document.getElementById('importCropCanvas');
+  const ctx = canvas ? canvas.getContext('2d') : null;
+  if (!modal || !canvas || !ctx) return;
+
+  const ptPerMm = 72 / 25.4;
+  let curPageIdx = 0;
+  let baseW_mm = 148, baseH_mm = 210;
+  // Crop margins in mm from each edge of the base page
+  let cropM = { top: 0, right: 0, bottom: 0, left: 0 };
+  let previewBitmap = null;
+  let dragMode = null; // 'move' | 'nw'|'n'|'ne'|'e'|'se'|'s'|'sw'|'w'
+  let dragStart = { x: 0, y: 0, m: null };
+
+  const elW = document.getElementById('cropResultW');
+  const elH = document.getElementById('cropResultH');
+  const elTop = document.getElementById('cropMarginTop');
+  const elRight = document.getElementById('cropMarginRight');
+  const elBottom = document.getElementById('cropMarginBottom');
+  const elLeft = document.getElementById('cropMarginLeft');
+  const elCounter = document.getElementById('cropPageCounter');
+
+  function syncInputs() {
+    const rw = Math.max(5, Math.round((baseW_mm - cropM.left - cropM.right) * 10) / 10);
+    const rh = Math.max(5, Math.round((baseH_mm - cropM.top - cropM.bottom) * 10) / 10);
+    if (elW) elW.value = rw;
+    if (elH) elH.value = rh;
+    if (elTop) elTop.value = Math.round(cropM.top * 10) / 10;
+    if (elRight) elRight.value = Math.round(cropM.right * 10) / 10;
+    if (elBottom) elBottom.value = Math.round(cropM.bottom * 10) / 10;
+    if (elLeft) elLeft.value = Math.round(cropM.left * 10) / 10;
+  }
+
+  function clampMargins() {
+    const minSize = 5;
+    cropM.left = Math.max(0, Math.min(baseW_mm - minSize, cropM.left));
+    cropM.right = Math.max(0, Math.min(baseW_mm - cropM.left - minSize, cropM.right));
+    cropM.top = Math.max(0, Math.min(baseH_mm - minSize, cropM.top));
+    cropM.bottom = Math.max(0, Math.min(baseH_mm - cropM.top - minSize, cropM.bottom));
+  }
+
+  function drawCropOverlay() {
+    if (!previewBitmap) return;
+    const cw = canvas.width;
+    const ch = canvas.height;
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.drawImage(previewBitmap, 0, 0, cw, ch);
+
+    const sx = cw / baseW_mm;
+    const sy = ch / baseH_mm;
+    const rx = cropM.left * sx;
+    const ry = cropM.top * sy;
+    const rw = Math.max(4, (baseW_mm - cropM.left - cropM.right) * sx);
+    const rh = Math.max(4, (baseH_mm - cropM.top - cropM.bottom) * sy);
+
+    // Dimmed exterior mask
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.58)';
+    ctx.beginPath();
+    ctx.rect(0, 0, cw, ch);
+    ctx.rect(rx, ry, rw, rh);
+    ctx.fill('evenodd');
+
+    // Crop border
+    ctx.strokeStyle = '#2680eb';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(rx, ry, rw, rh);
+
+    // 8 draggable handles
+    const hs = 7;
+    const handles = [
+      [rx, ry], [rx + rw / 2, ry], [rx + rw, ry],
+      [rx + rw, ry + rh / 2], [rx + rw, ry + rh],
+      [rx + rw / 2, ry + rh], [rx, ry + rh], [rx, ry + rh / 2]
+    ];
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#2680eb';
+    ctx.lineWidth = 1.5;
+    handles.forEach(([hx, hy]) => {
+      ctx.fillRect(hx - hs / 2, hy - hs / 2, hs, hs);
+      ctx.strokeRect(hx - hs / 2, hy - hs / 2, hs, hs);
+    });
+  }
+
+  async function loadPageForCrop(idx) {
+    const pages = State.pdfPages || [];
+    if (!pages.length) return;
+    curPageIdx = Math.max(0, Math.min(pages.length - 1, idx));
+    const pageMeta = pages[curPageIdx];
+    if (elCounter) elCounter.textContent = `${curPageIdx + 1} / ${pages.length}`;
+
+    const baseBox = pageMeta.baseClipBoxPt || pageMeta.clipBoxPt;
+    if (baseBox) {
+      const isRot90 = (pageMeta.sourceRotation === 90 || pageMeta.sourceRotation === 270);
+      const bwPt = isRot90 ? (baseBox.top - baseBox.bottom) : (baseBox.right - baseBox.left);
+      const bhPt = isRot90 ? (baseBox.right - baseBox.left) : (baseBox.top - baseBox.bottom);
+      baseW_mm = Math.max(5, bwPt / ptPerMm);
+      baseH_mm = Math.max(5, bhPt / ptPerMm);
+    } else {
+      baseW_mm = Number(pageMeta.nativeWidth || pageMeta.widthMm || 148);
+      baseH_mm = Number(pageMeta.nativeHeight || pageMeta.heightMm || 210);
+    }
+
+    if (pageMeta.customCropMarginsMm) {
+      cropM = { ...pageMeta.customCropMarginsMm };
+    } else {
+      cropM = { top: 0, right: 0, bottom: 0, left: 0 };
+    }
+    clampMargins();
+    syncInputs();
+
+    // Render base page onto previewBitmap
+    const srcEntry = (pageMeta.fileId && State.sourceFiles) ? State.sourceFiles[pageMeta.fileId] : null;
+    if (srcEntry && srcEntry.type === 'image' && srcEntry.canvas) {
+      previewBitmap = srcEntry.canvas;
+    } else if (typeof getPdfJsDocForSource === 'function') {
+      const pdfDoc = srcEntry ? await getPdfJsDocForSource(pageMeta.fileId) : State.pdfJsDoc;
+      if (pdfDoc) {
+        const localNum = Math.min(Math.max(1, (pageMeta.sourcePageIdx ?? curPageIdx) + 1), pdfDoc.numPages);
+        const pg = await pdfDoc.getPage(localNum);
+        const vp = pg.getViewport({ scale: 1.5 });
+        const off = document.createElement('canvas');
+        off.width = Math.max(1, Math.round(vp.width));
+        off.height = Math.max(1, Math.round(vp.height));
+        const octx = off.getContext('2d');
+        await pg.render({ canvasContext: octx, viewport: vp, background: 'rgba(0,0,0,0)' }).promise;
+        previewBitmap = off;
+      }
+    }
+
+    if (previewBitmap) {
+      const maxW = 540, maxH = 420;
+      const scale = Math.min(maxW / previewBitmap.width, maxH / previewBitmap.height, 1);
+      canvas.width = Math.max(60, Math.round(previewBitmap.width * scale));
+      canvas.height = Math.max(60, Math.round(previewBitmap.height * scale));
+      drawCropOverlay();
+    }
+  }
+
+  function hitTestHandle(px, py) {
+    const sx = canvas.width / baseW_mm;
+    const sy = canvas.height / baseH_mm;
+    const rx = cropM.left * sx;
+    const ry = cropM.top * sy;
+    const rw = (baseW_mm - cropM.left - cropM.right) * sx;
+    const rh = (baseH_mm - cropM.top - cropM.bottom) * sy;
+    const tol = 9;
+    const pts = [
+      ['nw', rx, ry], ['n', rx + rw / 2, ry], ['ne', rx + rw, ry],
+      ['e', rx + rw, ry + rh / 2], ['se', rx + rw, ry + rh],
+      ['s', rx + rw / 2, ry + rh], ['sw', rx, ry + rh], ['w', rx, ry + rh / 2]
+    ];
+    for (const [name, hx, hy] of pts) {
+      if (Math.abs(px - hx) <= tol && Math.abs(py - hy) <= tol) return name;
+    }
+    if (px >= rx && px <= rx + rw && py >= ry && py <= ry + rh) return 'move';
+    return null;
+  }
+
+  canvas.addEventListener('mousedown', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const px = (e.clientX - rect.left) * (canvas.width / rect.width);
+    const py = (e.clientY - rect.top) * (canvas.height / rect.height);
+    dragMode = hitTestHandle(px, py);
+    if (dragMode) {
+      dragStart = { x: px, y: py, m: { ...cropM } };
+    }
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!dragMode || modal.classList.contains('hidden')) return;
+    const rect = canvas.getBoundingClientRect();
+    const px = (e.clientX - rect.left) * (canvas.width / rect.width);
+    const py = (e.clientY - rect.top) * (canvas.height / rect.height);
+    const dxMm = (px - dragStart.x) * (baseW_mm / canvas.width);
+    const dyMm = (py - dragStart.y) * (baseH_mm / canvas.height);
+    const s = dragStart.m;
+    const next = { ...s };
+    if (dragMode === 'move') {
+      const boxW = baseW_mm - s.left - s.right;
+      const boxH = baseH_mm - s.top - s.bottom;
+      next.left = Math.max(0, Math.min(baseW_mm - boxW, s.left + dxMm));
+      next.right = baseW_mm - boxW - next.left;
+      next.top = Math.max(0, Math.min(baseH_mm - boxH, s.top + dyMm));
+      next.bottom = baseH_mm - boxH - next.top;
+    } else {
+      if (dragMode.includes('w')) next.left = s.left + dxMm;
+      if (dragMode.includes('e')) next.right = s.right - dxMm;
+      if (dragMode.includes('n')) next.top = s.top + dyMm;
+      if (dragMode.includes('s')) next.bottom = s.bottom - dyMm;
+    }
+    cropM = next;
+    clampMargins();
+    syncInputs();
+    drawCropOverlay();
+  });
+
+  window.addEventListener('mouseup', () => { dragMode = null; });
+
+  [elTop, elRight, elBottom, elLeft].forEach(inp => {
+    if (!inp) return;
+    inp.addEventListener('input', () => {
+      cropM.top = parseFloat(elTop?.value) || 0;
+      cropM.right = parseFloat(elRight?.value) || 0;
+      cropM.bottom = parseFloat(elBottom?.value) || 0;
+      cropM.left = parseFloat(elLeft?.value) || 0;
+      clampMargins();
+      syncInputs();
+      drawCropOverlay();
+    });
+  });
+
+  document.getElementById('btnAutoCropContent')?.addEventListener('click', () => {
+    if (!previewBitmap) return;
+    const tmp = document.createElement('canvas');
+    const tw = Math.min(320, previewBitmap.width);
+    const th = Math.min(320, previewBitmap.height);
+    tmp.width = tw; tmp.height = th;
+    const tctx = tmp.getContext('2d', { willReadFrequently: true });
+    tctx.drawImage(previewBitmap, 0, 0, tw, th);
+    const d = tctx.getImageData(0, 0, tw, th).data;
+    const isWhite = (i4) => d[i4 + 3] > 245 && d[i4] > 245 && d[i4 + 1] > 245 && d[i4 + 2] > 245;
+    const opaqueWhiteBg = isWhite(0) && isWhite((tw - 1) * 4) && isWhite((th - 1) * tw * 4) && isWhite((tw * th - 1) * 4);
+    let minX = tw, minY = th, maxX = -1, maxY = -1;
+    for (let y = 0; y < th; y++) {
+      for (let x = 0; x < tw; x++) {
+        const i4 = (y * tw + x) * 4;
+        const fg = opaqueWhiteBg ? (d[i4 + 3] > 10 && !isWhite(i4)) : (d[i4 + 3] > 10);
+        if (fg) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX >= minX && maxY >= minY) {
+      cropM.left = (minX / tw) * baseW_mm;
+      cropM.right = ((tw - 1 - maxX) / tw) * baseW_mm;
+      cropM.top = (minY / th) * baseH_mm;
+      cropM.bottom = ((th - 1 - maxY) / th) * baseH_mm;
+      clampMargins();
+      syncInputs();
+      drawCropOverlay();
+    }
+  });
+
+  document.getElementById('btnResetImportCrop')?.addEventListener('click', () => {
+    cropM = { top: 0, right: 0, bottom: 0, left: 0 };
+    syncInputs();
+    drawCropOverlay();
+  });
+
+  document.getElementById('btnCropPrevPage')?.addEventListener('click', () => loadPageForCrop(curPageIdx - 1));
+  document.getElementById('btnCropNextPage')?.addEventListener('click', () => loadPageForCrop(curPageIdx + 1));
+  document.getElementById('btnCloseImportCrop')?.addEventListener('click', () => modal.classList.add('hidden'));
+
+  function applyImportCropAndClose() {
+    const pages = State.pdfPages || [];
+    const applyAll = Boolean(document.getElementById('chkCropApplyAll')?.checked);
+    const targets = applyAll ? pages : (pages[curPageIdx] ? [pages[curPageIdx]] : []);
+
+    targets.forEach(p => {
+      p.customCropMarginsMm = { ...cropM };
+      const baseBox = p.baseClipBoxPt || p.clipBoxPt;
+      const lPt = cropM.left * ptPerMm;
+      const rPt = cropM.right * ptPerMm;
+      const tPt = cropM.top * ptPerMm;
+      const bPt = cropM.bottom * ptPerMm;
+      if (baseBox) {
+        const rot = p.sourceRotation || 0;
+        if (rot === 90) {
+          p.clipBoxPt = {
+            left: baseBox.left + tPt,
+            right: baseBox.right - bPt,
+            bottom: baseBox.bottom + rPt,
+            top: baseBox.top - lPt
+          };
+        } else if (rot === 270) {
+          p.clipBoxPt = {
+            left: baseBox.left + bPt,
+            right: baseBox.right - tPt,
+            bottom: baseBox.bottom + lPt,
+            top: baseBox.top - rPt
+          };
+        } else {
+          p.clipBoxPt = {
+            left: baseBox.left + lPt,
+            right: baseBox.right - rPt,
+            bottom: baseBox.bottom + bPt,
+            top: baseBox.top - tPt
+          };
+        }
+      }
+      const newW = Math.max(5, Math.round((baseW_mm - cropM.left - cropM.right) * 100) / 100);
+      const newH = Math.max(5, Math.round((baseH_mm - cropM.top - cropM.bottom) * 100) / 100);
+      p.width = newW;
+      p.height = newH;
+      p.widthMm = newW;
+      p.heightMm = newH;
+      p.aspectRatio = newW / Math.max(0.1, newH);
+    });
+
+    const first = pages[0];
+    if (first) {
+      State.sourcePageWidth = first.widthMm;
+      State.sourcePageHeight = first.heightMm;
+      State.originalPageWidth = first.widthMm;
+      State.originalPageHeight = first.heightMm;
+      if (UI.inputPageWidth) UI.inputPageWidth.value = first.widthMm;
+      if (UI.inputPageHeight) UI.inputPageHeight.value = first.heightMm;
+    }
+
+    if (typeof _bitmapLruMap !== 'undefined') _bitmapLruMap.clear();
+    State.pageRenderCache = {};
+    State.cachedContourPoints = null;
+    state.cachedContourPoints = null;
+    state._lastContourKey = null;
+
+    modal.classList.add('hidden');
+    if (typeof recalculateImposition === 'function') recalculateImposition();
+    if (typeof updateStatusBadge === 'function') updateStatusBadge();
+    if (typeof ensureVisibleSheetPagesRendered === 'function') ensureVisibleSheetPagesRendered();
+    if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+  }
+
+  document.getElementById('btnApplyImportCrop')?.addEventListener('click', applyImportCropAndClose);
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !modal.classList.contains('hidden')) {
+      e.preventDefault();
+      applyImportCropAndClose();
+    }
+  });
+
+  window.openImportCropModal = function(pageIdx = 0) {
+    if (!State.pdfPages || State.pdfPages.length === 0) return;
+    modal.classList.remove('hidden');
+    loadPageForCrop(pageIdx);
+  };
+})();
+
+  </script>
 
       <!-- 2. INSPECTOR SECTIONS (Tabbed: Layout | Marks | Cut) -->
       <div class="grid grid-cols-1 gap-0 overflow-y-auto custom-scrollbar flex-1 content-start bg-[#2b2d30] pb-2">
@@ -1159,6 +1508,90 @@
       <div class="flex items-center justify-end gap-2 pt-2.5 border-t border-white/[0.06]">
         <button id="btnCancelSlotModal" type="button" class="px-3 h-[28px] rounded-[6px] bg-white/[0.06] hover:bg-white/[0.11] text-xs text-[#9ca3af] hover:text-[#e4e4e7] cursor-pointer">Atšaukti</button>
         <button id="btnSaveSlotConfig" type="button" class="px-3.5 h-[28px] rounded-[6px] text-xs font-semibold bg-[#2f7cf6] hover:bg-[#3b82f6] text-white cursor-pointer">Išsaugoti</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: IMPORT PREVIEW & CROP -->
+  <div id="importCropModal" class="fixed inset-0 bg-black/75 backdrop-blur-[2px] z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-[#2b2d30] border border-white/[0.08] shadow-2xl rounded-[8px] w-full max-w-4xl flex flex-col overflow-hidden max-h-[90vh]">
+      <!-- Header -->
+      <div class="h-[40px] px-4 bg-[#323232] border-b border-[#1e1e1e] flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2">
+          <svg class="pp-icon w-4 h-4 text-[#2680eb]" viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>
+          <h3 class="text-[13px] font-semibold text-[#e4e4e7]">Import Preview &amp; Crop</h3>
+        </div>
+        <div class="flex items-center gap-2">
+          <div class="flex items-center bg-[#1e1f22] rounded-[4px] h-[26px] px-1">
+            <button id="btnCropPrevPage" type="button" class="px-1.5 h-full text-[#9ca3af] hover:text-white cursor-pointer">‹</button>
+            <span id="cropPageCounter" class="px-2 text-[11px] font-mono text-[#e4e4e7]">1 / 1</span>
+            <button id="btnCropNextPage" type="button" class="px-1.5 h-full text-[#9ca3af] hover:text-white cursor-pointer">›</button>
+          </div>
+          <button id="btnCloseImportCrop" type="button" class="text-[#9ca3af] hover:text-white p-1 rounded-[4px] hover:bg-white/[0.07] cursor-pointer">
+            <svg class="pp-icon w-4 h-4" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Body -->
+      <div class="flex flex-1 min-h-0 flex-col md:flex-row">
+        <!-- Left: Interactive Checkerboard Canvas -->
+        <div id="importCropViewport" class="flex-1 bg-[#1e1f22] relative flex items-center justify-center p-4 overflow-hidden min-h-[340px]" style="background-image: linear-gradient(45deg, #25262a 25%, transparent 25%), linear-gradient(-45deg, #25262a 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #25262a 75%), linear-gradient(-45deg, transparent 75%, #25262a 75%); background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0;">
+          <canvas id="importCropCanvas" class="shadow-2xl max-w-full max-h-full cursor-crosshair"></canvas>
+        </div>
+
+        <!-- Right: Exact mm Controls & Quick Tools -->
+        <div class="w-full md:w-[250px] bg-[#2b2d30] border-t md:border-t-0 md:border-l border-[#1e1e1e] p-3.5 flex flex-col justify-between gap-3 shrink-0 text-[11px]">
+          <div class="space-y-3">
+            <div>
+              <div class="text-[11px] font-semibold text-[#e4e4e7] mb-1.5">Cropped Size (Trim)</div>
+              <div class="grid grid-cols-2 gap-2">
+                <div class="unit-mm">
+                  <span class="pp-field-label">Width:</span>
+                  <input type="number" id="cropResultW" step="0.1" min="5" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
+                </div>
+                <div class="unit-mm">
+                  <span class="pp-field-label">Height:</span>
+                  <input type="number" id="cropResultH" step="0.1" min="5" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
+                </div>
+              </div>
+            </div>
+
+            <div class="pt-2 border-t border-white/[0.06]">
+              <div class="text-[11px] font-semibold text-[#e4e4e7] mb-1.5">Crop Margins (mm)</div>
+              <div class="grid grid-cols-2 gap-2">
+                <div class="unit-mm">
+                  <span class="pp-field-label">Top:</span>
+                  <input type="number" id="cropMarginTop" step="0.1" min="0" value="0" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
+                </div>
+                <div class="unit-mm">
+                  <span class="pp-field-label">Right:</span>
+                  <input type="number" id="cropMarginRight" step="0.1" min="0" value="0" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
+                </div>
+                <div class="unit-mm">
+                  <span class="pp-field-label">Bottom:</span>
+                  <input type="number" id="cropMarginBottom" step="0.1" min="0" value="0" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
+                </div>
+                <div class="unit-mm">
+                  <span class="pp-field-label">Left:</span>
+                  <input type="number" id="cropMarginLeft" step="0.1" min="0" value="0" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
+                </div>
+              </div>
+            </div>
+
+            <div class="pt-2 border-t border-white/[0.06] space-y-1.5">
+              <button id="btnAutoCropContent" type="button" class="w-full h-[28px] bg-[#4a4d52] hover:bg-[#5a5e65] text-white border border-[#6b7280] rounded-[4px] text-[11px] font-medium transition cursor-pointer">Auto-Crop Content</button>
+              <button id="btnResetImportCrop" type="button" class="w-full h-[26px] bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] rounded-[4px] text-[11px] font-medium transition cursor-pointer">Restore Original</button>
+            </div>
+
+            <label class="flex items-center gap-2 pt-1 cursor-pointer text-[#e4e4e7]">
+              <input type="checkbox" id="chkCropApplyAll" checked class="rounded-[3px]">
+              <span>Apply to all pages</span>
+            </label>
+          </div>
+
+          <button id="btnApplyImportCrop" type="button" class="w-full h-[32px] bg-[#2680eb] hover:bg-[#378ef0] text-white rounded-[4px] text-[12px] font-semibold transition cursor-pointer">Apply &amp; Impose (Enter)</button>
+        </div>
       </div>
     </div>
   </div>
@@ -6818,6 +7251,12 @@ async function handlePdfUpload(fileOrFiles) {
               sourcePageIdx: pIdx,
               sourceType: 'pdf',
               sourceRotation: pageRotAngle,
+              baseClipBoxPt: {
+                left: boxInfo.left,
+                bottom: boxInfo.bottom,
+                right: boxInfo.right,
+                top: boxInfo.top
+              },
               clipBoxPt: {
                 left: boxInfo.left,
                 bottom: boxInfo.bottom,
@@ -6909,6 +7348,9 @@ async function handlePdfUpload(fileOrFiles) {
   if (typeof window.updateSlotCounter === 'function') window.updateSlotCounter();
   if (typeof ensureVisibleSheetPagesRendered === 'function') ensureVisibleSheetPagesRendered();
   if (typeof window.pushHistoryState === 'function') window.pushHistoryState('Įkelti failai');
+  if (typeof window.openImportCropModal === 'function') {
+    window.openImportCropModal(0);
+  }
   if (typeof window.fitSheet === 'function') window.fitSheet();
   else if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
 
@@ -11516,6 +11958,350 @@ setTimeout(() => {
   }
   window.updateSlotCounter();
 }, 400);
+
+/* ==========================================================================
+   10. INTERACTIVE SOURCE PREVIEW & CROP MODAL ENGINE
+   ========================================================================== */
+(function initImportCropController() {
+  const modal = document.getElementById('importCropModal');
+  const canvas = document.getElementById('importCropCanvas');
+  const ctx = canvas ? canvas.getContext('2d') : null;
+  if (!modal || !canvas || !ctx) return;
+
+  const ptPerMm = 72 / 25.4;
+  let curPageIdx = 0;
+  let baseW_mm = 148, baseH_mm = 210;
+  // Crop margins in mm from each edge of the base page
+  let cropM = { top: 0, right: 0, bottom: 0, left: 0 };
+  let previewBitmap = null;
+  let dragMode = null; // 'move' | 'nw'|'n'|'ne'|'e'|'se'|'s'|'sw'|'w'
+  let dragStart = { x: 0, y: 0, m: null };
+
+  const elW = document.getElementById('cropResultW');
+  const elH = document.getElementById('cropResultH');
+  const elTop = document.getElementById('cropMarginTop');
+  const elRight = document.getElementById('cropMarginRight');
+  const elBottom = document.getElementById('cropMarginBottom');
+  const elLeft = document.getElementById('cropMarginLeft');
+  const elCounter = document.getElementById('cropPageCounter');
+
+  function syncInputs() {
+    const rw = Math.max(5, Math.round((baseW_mm - cropM.left - cropM.right) * 10) / 10);
+    const rh = Math.max(5, Math.round((baseH_mm - cropM.top - cropM.bottom) * 10) / 10);
+    if (elW) elW.value = rw;
+    if (elH) elH.value = rh;
+    if (elTop) elTop.value = Math.round(cropM.top * 10) / 10;
+    if (elRight) elRight.value = Math.round(cropM.right * 10) / 10;
+    if (elBottom) elBottom.value = Math.round(cropM.bottom * 10) / 10;
+    if (elLeft) elLeft.value = Math.round(cropM.left * 10) / 10;
+  }
+
+  function clampMargins() {
+    const minSize = 5;
+    cropM.left = Math.max(0, Math.min(baseW_mm - minSize, cropM.left));
+    cropM.right = Math.max(0, Math.min(baseW_mm - cropM.left - minSize, cropM.right));
+    cropM.top = Math.max(0, Math.min(baseH_mm - minSize, cropM.top));
+    cropM.bottom = Math.max(0, Math.min(baseH_mm - cropM.top - minSize, cropM.bottom));
+  }
+
+  function drawCropOverlay() {
+    if (!previewBitmap) return;
+    const cw = canvas.width;
+    const ch = canvas.height;
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.drawImage(previewBitmap, 0, 0, cw, ch);
+
+    const sx = cw / baseW_mm;
+    const sy = ch / baseH_mm;
+    const rx = cropM.left * sx;
+    const ry = cropM.top * sy;
+    const rw = Math.max(4, (baseW_mm - cropM.left - cropM.right) * sx);
+    const rh = Math.max(4, (baseH_mm - cropM.top - cropM.bottom) * sy);
+
+    // Dimmed exterior mask
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.58)';
+    ctx.beginPath();
+    ctx.rect(0, 0, cw, ch);
+    ctx.rect(rx, ry, rw, rh);
+    ctx.fill('evenodd');
+
+    // Crop border
+    ctx.strokeStyle = '#2680eb';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(rx, ry, rw, rh);
+
+    // 8 draggable handles
+    const hs = 7;
+    const handles = [
+      [rx, ry], [rx + rw / 2, ry], [rx + rw, ry],
+      [rx + rw, ry + rh / 2], [rx + rw, ry + rh],
+      [rx + rw / 2, ry + rh], [rx, ry + rh], [rx, ry + rh / 2]
+    ];
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#2680eb';
+    ctx.lineWidth = 1.5;
+    handles.forEach(([hx, hy]) => {
+      ctx.fillRect(hx - hs / 2, hy - hs / 2, hs, hs);
+      ctx.strokeRect(hx - hs / 2, hy - hs / 2, hs, hs);
+    });
+  }
+
+  async function loadPageForCrop(idx) {
+    const pages = State.pdfPages || [];
+    if (!pages.length) return;
+    curPageIdx = Math.max(0, Math.min(pages.length - 1, idx));
+    const pageMeta = pages[curPageIdx];
+    if (elCounter) elCounter.textContent = `${curPageIdx + 1} / ${pages.length}`;
+
+    const baseBox = pageMeta.baseClipBoxPt || pageMeta.clipBoxPt;
+    if (baseBox) {
+      const isRot90 = (pageMeta.sourceRotation === 90 || pageMeta.sourceRotation === 270);
+      const bwPt = isRot90 ? (baseBox.top - baseBox.bottom) : (baseBox.right - baseBox.left);
+      const bhPt = isRot90 ? (baseBox.right - baseBox.left) : (baseBox.top - baseBox.bottom);
+      baseW_mm = Math.max(5, bwPt / ptPerMm);
+      baseH_mm = Math.max(5, bhPt / ptPerMm);
+    } else {
+      baseW_mm = Number(pageMeta.nativeWidth || pageMeta.widthMm || 148);
+      baseH_mm = Number(pageMeta.nativeHeight || pageMeta.heightMm || 210);
+    }
+
+    if (pageMeta.customCropMarginsMm) {
+      cropM = { ...pageMeta.customCropMarginsMm };
+    } else {
+      cropM = { top: 0, right: 0, bottom: 0, left: 0 };
+    }
+    clampMargins();
+    syncInputs();
+
+    // Render base page onto previewBitmap
+    const srcEntry = (pageMeta.fileId && State.sourceFiles) ? State.sourceFiles[pageMeta.fileId] : null;
+    if (srcEntry && srcEntry.type === 'image' && srcEntry.canvas) {
+      previewBitmap = srcEntry.canvas;
+    } else if (typeof getPdfJsDocForSource === 'function') {
+      const pdfDoc = srcEntry ? await getPdfJsDocForSource(pageMeta.fileId) : State.pdfJsDoc;
+      if (pdfDoc) {
+        const localNum = Math.min(Math.max(1, (pageMeta.sourcePageIdx ?? curPageIdx) + 1), pdfDoc.numPages);
+        const pg = await pdfDoc.getPage(localNum);
+        const vp = pg.getViewport({ scale: 1.5 });
+        const off = document.createElement('canvas');
+        off.width = Math.max(1, Math.round(vp.width));
+        off.height = Math.max(1, Math.round(vp.height));
+        const octx = off.getContext('2d');
+        await pg.render({ canvasContext: octx, viewport: vp, background: 'rgba(0,0,0,0)' }).promise;
+        previewBitmap = off;
+      }
+    }
+
+    if (previewBitmap) {
+      const maxW = 540, maxH = 420;
+      const scale = Math.min(maxW / previewBitmap.width, maxH / previewBitmap.height, 1);
+      canvas.width = Math.max(60, Math.round(previewBitmap.width * scale));
+      canvas.height = Math.max(60, Math.round(previewBitmap.height * scale));
+      drawCropOverlay();
+    }
+  }
+
+  function hitTestHandle(px, py) {
+    const sx = canvas.width / baseW_mm;
+    const sy = canvas.height / baseH_mm;
+    const rx = cropM.left * sx;
+    const ry = cropM.top * sy;
+    const rw = (baseW_mm - cropM.left - cropM.right) * sx;
+    const rh = (baseH_mm - cropM.top - cropM.bottom) * sy;
+    const tol = 9;
+    const pts = [
+      ['nw', rx, ry], ['n', rx + rw / 2, ry], ['ne', rx + rw, ry],
+      ['e', rx + rw, ry + rh / 2], ['se', rx + rw, ry + rh],
+      ['s', rx + rw / 2, ry + rh], ['sw', rx, ry + rh], ['w', rx, ry + rh / 2]
+    ];
+    for (const [name, hx, hy] of pts) {
+      if (Math.abs(px - hx) <= tol && Math.abs(py - hy) <= tol) return name;
+    }
+    if (px >= rx && px <= rx + rw && py >= ry && py <= ry + rh) return 'move';
+    return null;
+  }
+
+  canvas.addEventListener('mousedown', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const px = (e.clientX - rect.left) * (canvas.width / rect.width);
+    const py = (e.clientY - rect.top) * (canvas.height / rect.height);
+    dragMode = hitTestHandle(px, py);
+    if (dragMode) {
+      dragStart = { x: px, y: py, m: { ...cropM } };
+    }
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!dragMode || modal.classList.contains('hidden')) return;
+    const rect = canvas.getBoundingClientRect();
+    const px = (e.clientX - rect.left) * (canvas.width / rect.width);
+    const py = (e.clientY - rect.top) * (canvas.height / rect.height);
+    const dxMm = (px - dragStart.x) * (baseW_mm / canvas.width);
+    const dyMm = (py - dragStart.y) * (baseH_mm / canvas.height);
+    const s = dragStart.m;
+    const next = { ...s };
+    if (dragMode === 'move') {
+      const boxW = baseW_mm - s.left - s.right;
+      const boxH = baseH_mm - s.top - s.bottom;
+      next.left = Math.max(0, Math.min(baseW_mm - boxW, s.left + dxMm));
+      next.right = baseW_mm - boxW - next.left;
+      next.top = Math.max(0, Math.min(baseH_mm - boxH, s.top + dyMm));
+      next.bottom = baseH_mm - boxH - next.top;
+    } else {
+      if (dragMode.includes('w')) next.left = s.left + dxMm;
+      if (dragMode.includes('e')) next.right = s.right - dxMm;
+      if (dragMode.includes('n')) next.top = s.top + dyMm;
+      if (dragMode.includes('s')) next.bottom = s.bottom - dyMm;
+    }
+    cropM = next;
+    clampMargins();
+    syncInputs();
+    drawCropOverlay();
+  });
+
+  window.addEventListener('mouseup', () => { dragMode = null; });
+
+  [elTop, elRight, elBottom, elLeft].forEach(inp => {
+    if (!inp) return;
+    inp.addEventListener('input', () => {
+      cropM.top = parseFloat(elTop?.value) || 0;
+      cropM.right = parseFloat(elRight?.value) || 0;
+      cropM.bottom = parseFloat(elBottom?.value) || 0;
+      cropM.left = parseFloat(elLeft?.value) || 0;
+      clampMargins();
+      syncInputs();
+      drawCropOverlay();
+    });
+  });
+
+  document.getElementById('btnAutoCropContent')?.addEventListener('click', () => {
+    if (!previewBitmap) return;
+    const tmp = document.createElement('canvas');
+    const tw = Math.min(320, previewBitmap.width);
+    const th = Math.min(320, previewBitmap.height);
+    tmp.width = tw; tmp.height = th;
+    const tctx = tmp.getContext('2d', { willReadFrequently: true });
+    tctx.drawImage(previewBitmap, 0, 0, tw, th);
+    const d = tctx.getImageData(0, 0, tw, th).data;
+    const isWhite = (i4) => d[i4 + 3] > 245 && d[i4] > 245 && d[i4 + 1] > 245 && d[i4 + 2] > 245;
+    const opaqueWhiteBg = isWhite(0) && isWhite((tw - 1) * 4) && isWhite((th - 1) * tw * 4) && isWhite((tw * th - 1) * 4);
+    let minX = tw, minY = th, maxX = -1, maxY = -1;
+    for (let y = 0; y < th; y++) {
+      for (let x = 0; x < tw; x++) {
+        const i4 = (y * tw + x) * 4;
+        const fg = opaqueWhiteBg ? (d[i4 + 3] > 10 && !isWhite(i4)) : (d[i4 + 3] > 10);
+        if (fg) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX >= minX && maxY >= minY) {
+      cropM.left = (minX / tw) * baseW_mm;
+      cropM.right = ((tw - 1 - maxX) / tw) * baseW_mm;
+      cropM.top = (minY / th) * baseH_mm;
+      cropM.bottom = ((th - 1 - maxY) / th) * baseH_mm;
+      clampMargins();
+      syncInputs();
+      drawCropOverlay();
+    }
+  });
+
+  document.getElementById('btnResetImportCrop')?.addEventListener('click', () => {
+    cropM = { top: 0, right: 0, bottom: 0, left: 0 };
+    syncInputs();
+    drawCropOverlay();
+  });
+
+  document.getElementById('btnCropPrevPage')?.addEventListener('click', () => loadPageForCrop(curPageIdx - 1));
+  document.getElementById('btnCropNextPage')?.addEventListener('click', () => loadPageForCrop(curPageIdx + 1));
+  document.getElementById('btnCloseImportCrop')?.addEventListener('click', () => modal.classList.add('hidden'));
+
+  function applyImportCropAndClose() {
+    const pages = State.pdfPages || [];
+    const applyAll = Boolean(document.getElementById('chkCropApplyAll')?.checked);
+    const targets = applyAll ? pages : (pages[curPageIdx] ? [pages[curPageIdx]] : []);
+
+    targets.forEach(p => {
+      p.customCropMarginsMm = { ...cropM };
+      const baseBox = p.baseClipBoxPt || p.clipBoxPt;
+      const lPt = cropM.left * ptPerMm;
+      const rPt = cropM.right * ptPerMm;
+      const tPt = cropM.top * ptPerMm;
+      const bPt = cropM.bottom * ptPerMm;
+      if (baseBox) {
+        const rot = p.sourceRotation || 0;
+        if (rot === 90) {
+          p.clipBoxPt = {
+            left: baseBox.left + tPt,
+            right: baseBox.right - bPt,
+            bottom: baseBox.bottom + rPt,
+            top: baseBox.top - lPt
+          };
+        } else if (rot === 270) {
+          p.clipBoxPt = {
+            left: baseBox.left + bPt,
+            right: baseBox.right - tPt,
+            bottom: baseBox.bottom + lPt,
+            top: baseBox.top - rPt
+          };
+        } else {
+          p.clipBoxPt = {
+            left: baseBox.left + lPt,
+            right: baseBox.right - rPt,
+            bottom: baseBox.bottom + bPt,
+            top: baseBox.top - tPt
+          };
+        }
+      }
+      const newW = Math.max(5, Math.round((baseW_mm - cropM.left - cropM.right) * 100) / 100);
+      const newH = Math.max(5, Math.round((baseH_mm - cropM.top - cropM.bottom) * 100) / 100);
+      p.width = newW;
+      p.height = newH;
+      p.widthMm = newW;
+      p.heightMm = newH;
+      p.aspectRatio = newW / Math.max(0.1, newH);
+    });
+
+    const first = pages[0];
+    if (first) {
+      State.sourcePageWidth = first.widthMm;
+      State.sourcePageHeight = first.heightMm;
+      State.originalPageWidth = first.widthMm;
+      State.originalPageHeight = first.heightMm;
+      if (UI.inputPageWidth) UI.inputPageWidth.value = first.widthMm;
+      if (UI.inputPageHeight) UI.inputPageHeight.value = first.heightMm;
+    }
+
+    if (typeof _bitmapLruMap !== 'undefined') _bitmapLruMap.clear();
+    State.pageRenderCache = {};
+    State.cachedContourPoints = null;
+    state.cachedContourPoints = null;
+    state._lastContourKey = null;
+
+    modal.classList.add('hidden');
+    if (typeof recalculateImposition === 'function') recalculateImposition();
+    if (typeof updateStatusBadge === 'function') updateStatusBadge();
+    if (typeof ensureVisibleSheetPagesRendered === 'function') ensureVisibleSheetPagesRendered();
+    if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+  }
+
+  document.getElementById('btnApplyImportCrop')?.addEventListener('click', applyImportCropAndClose);
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !modal.classList.contains('hidden')) {
+      e.preventDefault();
+      applyImportCropAndClose();
+    }
+  });
+
+  window.openImportCropModal = function(pageIdx = 0) {
+    if (!State.pdfPages || State.pdfPages.length === 0) return;
+    modal.classList.remove('hidden');
+    loadPageForCrop(pageIdx);
+  };
+})();
 
   </script>
 </body>

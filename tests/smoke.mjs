@@ -202,6 +202,8 @@ async function run() {
       totalPages,
       { timeout: 25000 }
     );
+    // Dismiss Import Preview & Crop modal via Enter (fast workflow)
+    await page.keyboard.press('Enter').catch(() => {});
     await page.waitForTimeout(250);
 
     // Ensure single-sided or check expected PDF page count cleanly:
