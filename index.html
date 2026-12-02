@@ -894,6 +894,8 @@
     }
 
     if (typeof _bitmapLruMap !== 'undefined') _bitmapLruMap.clear();
+    if (typeof _failedRenderPages !== 'undefined') _failedRenderPages.clear();
+    if (typeof _renderingPages !== 'undefined') _renderingPages.clear();
     State.pageRenderCache = {};
     State.cachedContourPoints = null;
     state.cachedContourPoints = null;
@@ -5334,6 +5336,10 @@ function loadDemoSticker() {
   // Update State for sticker step-and-repeat
   State.sourcePageWidth = 50;
   State.sourcePageHeight = 50;
+  State.originalPageWidth = 50;
+  State.originalPageHeight = 50;
+  State.globalRot = 0;
+  if (typeof state !== 'undefined') state.globalRot = 0;
   State.docPageCount = 1;
   State.mode = 'nup';
   State.duplicatePages = true;
@@ -5344,8 +5350,14 @@ function loadDemoSticker() {
   State.cutContourEnabled = true;
   State.contourMode = 'shape';
   State.cutOffsetMm = 2;
+  if (typeof _bitmapLruMap !== 'undefined') _bitmapLruMap.clear();
+  if (typeof _failedRenderPages !== 'undefined') _failedRenderPages.clear();
+  if (typeof _renderingPages !== 'undefined') _renderingPages.clear();
   State.pageRenderCache = { 1: stCanvas };
-  window.updateCachedAlphaContour(stCanvas);
+  if (typeof putBitmapCacheLru === 'function') putBitmapCacheLru(1, stCanvas);
+  if (typeof window.refreshProductRefRatio === 'function') window.refreshProductRefRatio(50, 50);
+  if (UI.selectGlobalRot) UI.selectGlobalRot.value = '0';
+  window.updateCachedAlphaContour(stCanvas, 1);
 
   // Sync UI controls
   if (window.UI) {
@@ -12636,6 +12648,8 @@ setTimeout(() => {
     }
 
     if (typeof _bitmapLruMap !== 'undefined') _bitmapLruMap.clear();
+    if (typeof _failedRenderPages !== 'undefined') _failedRenderPages.clear();
+    if (typeof _renderingPages !== 'undefined') _renderingPages.clear();
     State.pageRenderCache = {};
     State.cachedContourPoints = null;
     state.cachedContourPoints = null;
