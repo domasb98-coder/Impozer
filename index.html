@@ -4579,7 +4579,12 @@ const traceAlphaContour = window.traceAlphaContour;
 // 2. STORE & CACHE NORM-POINTS PER PRODUCT:
 window.updateCachedAlphaContour = function(imgOrCanvas) {
   if (!imgOrCanvas) return;
-  const pts = window.traceAlphaContour(imgOrCanvas);
+  const pageMeta = (State.pdfPages && State.pdfPages[0]) || null;
+  const pts = window.traceAlphaContour(imgOrCanvas, {
+    offsetMm: Number(State.cutOffsetMm ?? 2) || 0,
+    widthMm: Number(pageMeta?.widthMm ?? State.sourcePageWidth ?? 100) || 100,
+    heightMm: Number(pageMeta?.heightMm ?? State.sourcePageHeight ?? 100) || 100
+  });
   state.cachedContourPoints = pts;
   State.cachedContourPoints = pts;
 };
@@ -4589,22 +4594,35 @@ function drawSlotCutContour(ctx, slot) {
   const points = state.cachedContourPoints;
   ctx.save();
   ctx.strokeStyle = '#ff00ff';
-  ctx.lineWidth = 0.5;
+  ctx.lineWidth = 0.75;
 
   if (!points || points.length < 3) {
-    // Fallback to bounding rectangle
     ctx.strokeRect(slot.x, slot.y, slot.width, slot.height);
     ctx.restore();
     return;
   }
 
   ctx.beginPath();
-  points.forEach((pt, idx) => {
-    const px = slot.x + pt.x * slot.width;
-    const py = slot.y + pt.y * slot.height;
-    if (idx === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  });
+  if (Array.isArray(points.bezierSegments) && points.bezierSegments.length >= 3) {
+    const segs = points.bezierSegments;
+    const last = segs[segs.length - 1];
+    ctx.moveTo(slot.x + last.x * slot.width, slot.y + last.y * slot.height);
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      ctx.bezierCurveTo(
+        slot.x + s.cp1x * slot.width, slot.y + s.cp1y * slot.height,
+        slot.x + s.cp2x * slot.width, slot.y + s.cp2y * slot.height,
+        slot.x + s.x * slot.width, slot.y + s.y * slot.height
+      );
+    }
+  } else {
+    points.forEach((pt, idx) => {
+      const px = slot.x + pt.x * slot.width;
+      const py = slot.y + pt.y * slot.height;
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+  }
   ctx.closePath();
   ctx.stroke();
   ctx.restore();
@@ -4692,16 +4710,18 @@ window.drawCutLayer = drawCutContour;
 function renderContourCutLine(ctx, posX, posY, cellW, cellH, mmToPx, offsetMm, cachedImg, slot, isScaledCanvas = false) {
   const offsetPx = offsetMm * mmToPx;
   const isShape = State.contourMode !== 'box';
-  if (cachedImg && !state.cachedContourPoints) {
-    window.updateCachedAlphaContour(cachedImg);
+  const widthMm = cellW / Math.max(0.01, mmToPx);
+  const heightMm = cellH / Math.max(0.01, mmToPx);
+  const traceKey = `${offsetMm.toFixed(2)}_${widthMm.toFixed(1)}_${heightMm.toFixed(1)}`;
+  if (cachedImg && isShape && state._lastContourKey !== traceKey) {
+    const normContour = window.traceAlphaContour(cachedImg, { offsetMm, widthMm, heightMm });
+    if (normContour && normContour.length >= 3) {
+      state.cachedContourPoints = normContour;
+      State.cachedContourPoints = normContour;
+      state._lastContourKey = traceKey;
+    }
   }
-  const normContour = isShape
-    ? ((cachedImg ? window.traceAlphaContour(cachedImg) : null) || state.cachedContourPoints)
-    : null;
-  if (normContour && normContour.length > 4) {
-    state.cachedContourPoints = normContour;
-    State.cachedContourPoints = normContour;
-  }
+  const normContour = isShape ? state.cachedContourPoints : null;
 
   if (normContour && normContour.length >= 3 && (normContour.length > 4 || isShape)) {
     drawSlotCutContour(ctx, { x: posX, y: posY, width: cellW, height: cellH });
@@ -10198,74 +10218,283 @@ window.getCanvasPoint = window.getSheetCoords;
 /* ==========================================================================
    4. ALPHA CONTOUR TRACER (Safe Canvas Sandbox)
    ========================================================================== */
-window.traceAlphaContour = function(imgOrCanvas, threshold = 25) {
+window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
   if (!imgOrCanvas) return null;
 
   return safeRun(() => {
-    const offCanvas = document.createElement('canvas');
-    const maxDim = 200;
-    const origW = imgOrCanvas.naturalWidth || imgOrCanvas.videoWidth || imgOrCanvas.width || 100;
-    const origH = imgOrCanvas.naturalHeight || imgOrCanvas.videoHeight || imgOrCanvas.height || 100;
+    const rawW = imgOrCanvas.naturalWidth || imgOrCanvas.videoWidth || imgOrCanvas.width || 0;
+    const rawH = imgOrCanvas.naturalHeight || imgOrCanvas.videoHeight || imgOrCanvas.height || 0;
+    if (!rawW || !rawH) return null;
 
-    const scale = Math.min(1, maxDim / Math.max(origW, origH));
-    const w = Math.max(10, Math.floor(origW * scale));
-    const h = Math.max(10, Math.floor(origH * scale));
+    const maxDim = 420;
+    const downScale = Math.min(1, maxDim / Math.max(rawW, rawH));
+    const w = Math.max(16, Math.round(rawW * downScale));
+    const h = Math.max(16, Math.round(rawH * downScale));
 
-    offCanvas.width = w;
-    offCanvas.height = h;
-    const ctx = offCanvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return null;
+    const offsetMm = Number(opts && typeof opts === 'object' ? (opts.offsetMm ?? State.cutOffsetMm ?? 2) : (State.cutOffsetMm ?? 2)) || 0;
+    const widthMm = Number(opts && typeof opts === 'object' ? (opts.widthMm ?? State.sourcePageWidth ?? 100) : (State.sourcePageWidth ?? 100)) || 100;
+    const pxPerMm = w / Math.max(1, widthMm);
+    const offsetPx = offsetMm * pxPerMm;
+    const pad = Math.max(8, Math.ceil(Math.max(0, offsetPx)) + 8);
+    const pw = w + pad * 2;
+    const ph = h + pad * 2;
 
-    ctx.drawImage(imgOrCanvas, 0, 0, w, h);
-    let imgData;
+    const tmp = document.createElement('canvas');
+    tmp.width = pw;
+    tmp.height = ph;
+    const tCtx = tmp.getContext('2d', { willReadFrequently: true });
+    if (!tCtx) return null;
+    tCtx.clearRect(0, 0, pw, ph);
+    tCtx.drawImage(imgOrCanvas, pad, pad, w, h);
+
+    let data;
     try {
-      imgData = ctx.getImageData(0, 0, w, h);
+      data = tCtx.getImageData(0, 0, pw, ph).data;
     } catch (corsErr) {
       console.warn("Alpha nuskaitymas blokuojamas CORS politikos, taikomas stačiakampis:", corsErr);
       return null;
     }
 
-    const d = imgData.data;
-    let hasAlpha = false;
-    for (let i = 3; i < d.length; i += 4) {
-      if (d[i] < 240) { hasAlpha = true; break; }
-    }
-    if (!hasAlpha) return null;
+    // 1. Smart Foreground Mask (alpha > 10, with opaque-white corner flood-fill fallback)
+    const total = pw * ph;
+    const mask = new Uint8Array(total);
+    const isNearWhiteOpaque = (idx4) =>
+      data[idx4 + 3] > 245 && data[idx4] > 245 && data[idx4 + 1] > 245 && data[idx4 + 2] > 245;
 
-    let startX = -1, startY = -1;
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        if (d[(y * w + x) * 4 + 3] > threshold) {
-          startX = x; startY = y; break;
+    const corners = [
+      (pad * pw + pad) * 4,
+      (pad * pw + (pad + w - 1)) * 4,
+      ((pad + h - 1) * pw + pad) * 4,
+      ((pad + h - 1) * pw + (pad + w - 1)) * 4
+    ];
+    const allCornersOpaqueWhite = corners.every(isNearWhiteOpaque);
+
+    if (allCornersOpaqueWhite) {
+      for (let i = 0; i < total; i++) {
+        if (data[i * 4 + 3] > 10) mask[i] = 1;
+      }
+      const visitedBg = new Uint8Array(total);
+      const queue = new Int32Array(total);
+      let head = 0, tail = 0;
+      queue[tail++] = 0;
+      visitedBg[0] = 1;
+      mask[0] = 0;
+      while (head < tail) {
+        const idx = queue[head++];
+        const x = idx % pw;
+        const y = (idx / pw) | 0;
+        const nbs = [
+          x > 0 ? idx - 1 : -1,
+          x < pw - 1 ? idx + 1 : -1,
+          y > 0 ? idx - pw : -1,
+          y < ph - 1 ? idx + pw : -1
+        ];
+        for (let k = 0; k < 4; k++) {
+          const n = nbs[k];
+          if (n >= 0 && !visitedBg[n]) {
+            const n4 = n * 4;
+            if (data[n4 + 3] <= 10 || isNearWhiteOpaque(n4)) {
+              visitedBg[n] = 1;
+              mask[n] = 0;
+              queue[tail++] = n;
+            }
+          }
         }
       }
-      if (startX !== -1) break;
+    } else {
+      for (let i = 0; i < total; i++) {
+        if (data[i * 4 + 3] > 10) mask[i] = 1;
+      }
+    }
+
+    // 2. Exact 2D Euclidean Distance Transform (Felzenszwalb-Huttenlocher 2-pass)
+    const INF = 1e12;
+    function edt1d(f, n) {
+      const d = new Float32Array(n);
+      const v = new Int32Array(n);
+      const z = new Float32Array(n + 1);
+      let k = 0;
+      v[0] = 0;
+      z[0] = -INF;
+      z[1] = INF;
+      for (let q = 1; q < n; q++) {
+        let s;
+        while (true) {
+          const r = v[k];
+          s = ((f[q] + q * q) - (f[r] + r * r)) / (2 * q - 2 * r);
+          if (s <= z[k]) k--;
+          else break;
+        }
+        k++;
+        v[k] = q;
+        z[k] = s;
+        z[k + 1] = INF;
+      }
+      k = 0;
+      for (let q = 0; q < n; q++) {
+        while (z[k + 1] < q) k++;
+        const dx = q - v[k];
+        d[q] = dx * dx + f[v[k]];
+      }
+      return d;
+    }
+
+    function computeEdt2d(targetVal) {
+      const grid = new Float32Array(total);
+      for (let i = 0; i < total; i++) grid[i] = mask[i] === targetVal ? 0 : INF;
+      const colBuf = new Float32Array(ph);
+      for (let x = 0; x < pw; x++) {
+        for (let y = 0; y < ph; y++) colBuf[y] = grid[y * pw + x];
+        const dCol = edt1d(colBuf, ph);
+        for (let y = 0; y < ph; y++) grid[y * pw + x] = dCol[y];
+      }
+      const rowBuf = new Float32Array(pw);
+      for (let y = 0; y < ph; y++) {
+        const off = y * pw;
+        for (let x = 0; x < pw; x++) rowBuf[x] = grid[off + x];
+        const dRow = edt1d(rowBuf, pw);
+        for (let x = 0; x < pw; x++) grid[off + x] = dRow[x];
+      }
+      return grid;
+    }
+
+    const offsetMask = new Uint8Array(total);
+    if (offsetPx > 0.2) {
+      const distSq = computeEdt2d(1);
+      const rSq = offsetPx * offsetPx;
+      for (let i = 0; i < total; i++) if (distSq[i] <= rSq) offsetMask[i] = 1;
+    } else if (offsetPx < -0.2) {
+      const distSq = computeEdt2d(0);
+      const rSq = offsetPx * offsetPx;
+      for (let i = 0; i < total; i++) if (mask[i] === 1 && distSq[i] > rSq) offsetMask[i] = 1;
+    } else {
+      offsetMask.set(mask);
+    }
+
+    // 3. Outer Contour Only: Fill enclosed interior holes via border flood-fill
+    const exterior = new Uint8Array(total);
+    const hQueue = new Int32Array(total);
+    let hHead = 0, hTail = 0;
+    if (offsetMask[0] === 0) {
+      hQueue[hTail++] = 0;
+      exterior[0] = 1;
+    }
+    while (hHead < hTail) {
+      const idx = hQueue[hHead++];
+      const x = idx % pw;
+      const y = (idx / pw) | 0;
+      const nbs = [
+        x > 0 ? idx - 1 : -1,
+        x < pw - 1 ? idx + 1 : -1,
+        y > 0 ? idx - pw : -1,
+        y < ph - 1 ? idx + pw : -1
+      ];
+      for (let k = 0; k < 4; k++) {
+        const n = nbs[k];
+        if (n >= 0 && !exterior[n] && offsetMask[n] === 0) {
+          exterior[n] = 1;
+          hQueue[hTail++] = n;
+        }
+      }
+    }
+    for (let i = 0; i < total; i++) {
+      if (!exterior[i]) offsetMask[i] = 1;
+    }
+
+    // 4. Marching Squares outer boundary extraction
+    let startX = -1, startY = -1;
+    outerFind: for (let y = 0; y < ph - 1; y++) {
+      for (let x = 0; x < pw - 1; x++) {
+        if (offsetMask[y * pw + x] === 1) {
+          startX = Math.max(0, x - 1);
+          startY = y;
+          break outerFind;
+        }
+      }
     }
     if (startX === -1) return null;
 
-    const neighbors = [[-1,0],[-1,-1],[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1]];
-    const rawPoints = [];
-    let curX = startX, curY = startY, backDir = 0, iters = 0;
+    const rawPts = [];
+    let cx = startX, cy = startY;
+    let prevStep = 0;
+    const maxSteps = pw * ph;
+    const msDirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+    for (let step = 0; step < maxSteps; step++) {
+      const tl = offsetMask[cy * pw + cx];
+      const tr = offsetMask[cy * pw + cx + 1];
+      const br = offsetMask[(cy + 1) * pw + cx + 1];
+      const bl = offsetMask[(cy + 1) * pw + cx];
+      const code = (tl << 3) | (tr << 2) | (br << 1) | bl;
+      if (code === 0 || code === 15) break;
 
-    do {
-      rawPoints.push({ x: curX / w, y: curY / h });
-      let found = false;
-      for (let i = 0; i < 8; i++) {
-        const dir = (backDir + i) % 8;
-        const nx = curX + neighbors[dir][0];
-        const ny = curY + neighbors[dir][1];
-        if (nx >= 0 && nx < w && ny >= 0 && ny < h && d[(ny * w + nx) * 4 + 3] > threshold) {
-          curX = nx; curY = ny; backDir = (dir + 5) % 8; found = true; break;
-        }
+      rawPts.push({ x: cx + 0.5, y: cy + 0.5 });
+
+      let nextDir = 0;
+      if (code === 1 || code === 5 || code === 13) nextDir = 3;
+      else if (code === 8 || code === 10 || code === 11) nextDir = 1;
+      else if (code === 4 || code === 12 || code === 14) nextDir = 0;
+      else if (code === 2 || code === 3 || code === 7) nextDir = 2;
+      else if (code === 6) nextDir = (prevStep === 3) ? 2 : 0;
+      else if (code === 9) nextDir = (prevStep === 0) ? 1 : 3;
+
+      cx += msDirs[nextDir][0];
+      cy += msDirs[nextDir][1];
+      prevStep = nextDir;
+      if (cx < 0 || cx >= pw - 1 || cy < 0 || cy >= ph - 1) break;
+      if (cx === startX && cy === startY && step > 2) break;
+    }
+    if (rawPts.length < 3) return null;
+
+    // 5. Ramer-Douglas-Peucker simplification (~0.3mm tolerance)
+    const rdpTol = Math.min(2.5, Math.max(0.6, 0.3 * pxPerMm));
+    function rdpSimplify(pts, eps) {
+      if (pts.length <= 3) return pts;
+      let maxD = 0, idx = 0;
+      const a = pts[0], b = pts[pts.length - 1];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const lenSq = dx * dx + dy * dy;
+      for (let i = 1; i < pts.length - 1; i++) {
+        const p = pts[i];
+        const d = lenSq === 0
+          ? Math.hypot(p.x - a.x, p.y - a.y)
+          : Math.abs(dy * p.x - dx * p.y + b.x * a.y - b.y * a.x) / Math.sqrt(lenSq);
+        if (d > maxD) { maxD = d; idx = i; }
       }
-      if (!found) break;
-      iters++;
-    } while ((curX !== startX || curY !== startY) && iters < (w * h));
+      if (maxD > eps) {
+        const left = rdpSimplify(pts.slice(0, idx + 1), eps);
+        const right = rdpSimplify(pts.slice(idx), eps);
+        return left.slice(0, -1).concat(right);
+      }
+      return [a, b];
+    }
+    const simplified = rdpSimplify(rawPts, rdpTol);
+    if (simplified.length < 3) return null;
 
-    const simplified = [];
-    const step = Math.max(1, Math.floor(rawPoints.length / 60));
-    for (let i = 0; i < rawPoints.length; i += step) simplified.push(rawPoints[i]);
-    return simplified.length >= 3 ? simplified : null;
+    // Normalize back to [0..1] slot coordinates
+    const normPts = simplified.map(p => ({
+      x: (p.x - pad) / w,
+      y: (p.y - pad) / h
+    }));
+
+    // 6. Catmull-Rom to Cubic Bezier conversion
+    const n = normPts.length;
+    const bezierSegments = [];
+    for (let i = 0; i < n; i++) {
+      const p0 = normPts[(i - 1 + n) % n];
+      const p1 = normPts[i];
+      const p2 = normPts[(i + 1) % n];
+      const p3 = normPts[(i + 2) % n];
+      bezierSegments.push({
+        cp1x: p1.x + (p2.x - p0.x) / 6,
+        cp1y: p1.y + (p2.y - p0.y) / 6,
+        cp2x: p2.x - (p3.x - p1.x) / 6,
+        cp2y: p2.y - (p3.y - p1.y) / 6,
+        x: p2.x,
+        y: p2.y
+      });
+    }
+    normPts.bezierSegments = bezierSegments;
+    return normPts;
   }, null, 'traceAlphaContour');
 };
 
@@ -11036,15 +11265,32 @@ window.downloadImpositionPDF = async function() {
           const slotH_pt = slot.height * ptPerMm;
 
           if (alphaPts && alphaPts.length >= 3 && State.contourMode !== 'box') {
-            for (let i = 0; i < alphaPts.length; i++) {
-              const p1 = alphaPts[i];
-              const p2 = alphaPts[(i + 1) % alphaPts.length];
-              cutPage.drawLine({
-                start: { x: slotX_pt + p1.x * slotW_pt, y: slotY_pt + (1 - p1.y) * slotH_pt },
-                end: { x: slotX_pt + p2.x * slotW_pt, y: slotY_pt + (1 - p2.y) * slotH_pt },
-                thickness: 0.25,
-                color: rgb(1, 0, 1)
+            if (Array.isArray(alphaPts.bezierSegments) && alphaPts.bezierSegments.length >= 3 && typeof cutPage.drawSvgPath === 'function') {
+              const segs = alphaPts.bezierSegments;
+              const last = segs[segs.length - 1];
+              let svgD = `M ${(last.x * slotW_pt).toFixed(2)} ${(last.y * slotH_pt).toFixed(2)}`;
+              for (let i = 0; i < segs.length; i++) {
+                const s = segs[i];
+                svgD += ` C ${(s.cp1x * slotW_pt).toFixed(2)} ${(s.cp1y * slotH_pt).toFixed(2)}, ${(s.cp2x * slotW_pt).toFixed(2)} ${(s.cp2y * slotH_pt).toFixed(2)}, ${(s.x * slotW_pt).toFixed(2)} ${(s.y * slotH_pt).toFixed(2)}`;
+              }
+              svgD += ' Z';
+              cutPage.drawSvgPath(svgD, {
+                x: slotX_pt,
+                y: slotY_pt + slotH_pt,
+                borderColor: rgb(1, 0, 1),
+                borderWidth: 0.25
               });
+            } else {
+              for (let i = 0; i < alphaPts.length; i++) {
+                const p1 = alphaPts[i];
+                const p2 = alphaPts[(i + 1) % alphaPts.length];
+                cutPage.drawLine({
+                  start: { x: slotX_pt + p1.x * slotW_pt, y: slotY_pt + (1 - p1.y) * slotH_pt },
+                  end: { x: slotX_pt + p2.x * slotW_pt, y: slotY_pt + (1 - p2.y) * slotH_pt },
+                  thickness: 0.25,
+                  color: rgb(1, 0, 1)
+                });
+              }
             }
           } else {
             cutPage.drawRectangle({
