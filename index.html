@@ -888,6 +888,9 @@
       State.originalPageHeight = first.heightMm;
       if (UI.inputPageWidth) UI.inputPageWidth.value = first.widthMm;
       if (UI.inputPageHeight) UI.inputPageHeight.value = first.heightMm;
+      if (typeof window.refreshProductRefRatio === 'function') {
+        window.refreshProductRefRatio(first.widthMm, first.heightMm);
+      }
     }
 
     if (typeof _bitmapLruMap !== 'undefined') _bitmapLruMap.clear();
@@ -1061,12 +1064,13 @@
 
             <div id="selectedPageSizeLabel" class="hidden text-[11px] text-[#9ca3af]"></div>
 
-            <div class="grid grid-cols-2 gap-2">
-              <div class="unit-mm">
+            <div class="flex items-end gap-1.5">
+              <div class="unit-mm flex-1">
                 <span class="pp-field-label">Plotis:</span>
                 <input type="number" id="inputPageWidth" data-alias="productWidth" value="148" min="10" max="2000" class="w-full px-2 text-[11px] font-mono">
               </div>
-              <div class="unit-mm">
+              <button id="btnLockProductAspect" type="button" class="h-[28px] w-[28px] shrink-0 flex items-center justify-center bg-[#2680eb] hover:bg-[#378ef0] text-white rounded-[6px] text-[12px] transition cursor-pointer" title="Lock/Unlock Product Aspect Ratio">🔒</button>
+              <div class="unit-mm flex-1">
                 <span class="pp-field-label">Aukštis:</span>
                 <input type="number" id="inputPageHeight" data-alias="productHeight" value="210" min="10" max="2000" class="w-full px-2 text-[11px] font-mono">
               </div>
@@ -7459,6 +7463,9 @@ async function handlePdfUpload(fileOrFiles) {
   }
 
   const first = indexedPages[0];
+  if (typeof window.refreshProductRefRatio === 'function') {
+    window.refreshProductRefRatio(first.widthMm, first.heightMm);
+  }
   applyCleanInitial1x1Grid(first.widthMm, first.heightMm, indexedPages.length);
   recalculateImposition();
   updateStatusBadge();
@@ -9523,9 +9530,53 @@ function setupEventListeners() {
     });
   }
 
-  const syncPageDimensionsFromInputs = () => {
-    const wVal = Math.max(5, parseFloat(UI.inputPageWidth?.value) || 148);
-    const hVal = Math.max(5, parseFloat(UI.inputPageHeight?.value) || 210);
+  State.productAspectLocked = (State.productAspectLocked !== false);
+  State.productRefRatio = State.productRefRatio || (148 / 210);
+  window.refreshProductRefRatio = function(w, h) {
+    const nw = Number(w);
+    const nh = Number(h);
+    if (nw > 0 && nh > 0) {
+      State.productRefRatio = nw / nh;
+    }
+  };
+
+  const btnLockProdAspect = document.getElementById('btnLockProductAspect');
+  const updateProdLockUI = () => {
+    if (!btnLockProdAspect) return;
+    if (State.productAspectLocked) {
+      btnLockProdAspect.textContent = '🔒';
+      btnLockProdAspect.className = 'h-[28px] w-[28px] shrink-0 flex items-center justify-center bg-[#2680eb] hover:bg-[#378ef0] text-white rounded-[6px] text-[12px] transition cursor-pointer';
+    } else {
+      btnLockProdAspect.textContent = '🔓';
+      btnLockProdAspect.className = 'h-[28px] w-[28px] shrink-0 flex items-center justify-center bg-[#1e1f22] hover:bg-white/[0.08] text-[#9ca3af] rounded-[6px] text-[12px] transition cursor-pointer';
+    }
+  };
+  updateProdLockUI();
+
+  if (btnLockProdAspect) {
+    btnLockProdAspect.addEventListener('click', () => {
+      State.productAspectLocked = !State.productAspectLocked;
+      if (State.productAspectLocked) {
+        const w = parseFloat(UI.inputPageWidth?.value) || State.sourcePageWidth || 148;
+        const h = parseFloat(UI.inputPageHeight?.value) || State.sourcePageHeight || 210;
+        window.refreshProductRefRatio(w, h);
+      }
+      updateProdLockUI();
+    });
+  }
+
+  const syncPageDimensionsFromInputs = (changedAxis = null) => {
+    let wVal = Math.max(5, parseFloat(UI.inputPageWidth?.value) || 148);
+    let hVal = Math.max(5, parseFloat(UI.inputPageHeight?.value) || 210);
+    if (State.productAspectLocked && State.productRefRatio > 0) {
+      if (changedAxis === 'w') {
+        hVal = Math.max(5, +(wVal / State.productRefRatio).toFixed(2));
+        if (UI.inputPageHeight) UI.inputPageHeight.value = hVal;
+      } else if (changedAxis === 'h') {
+        wVal = Math.max(5, +(hVal * State.productRefRatio).toFixed(2));
+        if (UI.inputPageWidth) UI.inputPageWidth.value = wVal;
+      }
+    }
     const isMixed = Boolean(State.hasMixedSizes || (typeof window.hasMixedPageSizes === 'function' && window.hasMixedPageSizes(State.pdfPages)));
     const selectedPageNum = State.selectedSlot?.page || State.selectedPage || null;
 
@@ -9565,10 +9616,10 @@ function setupEventListeners() {
   };
 
   if (UI.inputPageWidth) {
-    UI.inputPageWidth.addEventListener('input', syncPageDimensionsFromInputs);
+    UI.inputPageWidth.addEventListener('input', () => syncPageDimensionsFromInputs('w'));
   }
   if (UI.inputPageHeight) {
-    UI.inputPageHeight.addEventListener('input', syncPageDimensionsFromInputs);
+    UI.inputPageHeight.addEventListener('input', () => syncPageDimensionsFromInputs('h'));
   }
 
   document.getElementById('btnSizeOriginal')?.addEventListener('click', () => {
@@ -9580,6 +9631,7 @@ function setupEventListeners() {
     }
     State.sourcePageWidth = origW;
     State.sourcePageHeight = origH;
+    window.refreshProductRefRatio(origW, origH);
     State.pageRotated = false;
     State.pageRotation = 0;
     if (!State.product) State.product = {};
@@ -9617,6 +9669,7 @@ function setupEventListeners() {
       if (w && h) {
         State.sourcePageWidth = w;
         State.sourcePageHeight = h;
+        window.refreshProductRefRatio(w, h);
         State.pageRotated = false;
         State.pageRotation = 0;
         if (UI.inputPageWidth) UI.inputPageWidth.value = w;
@@ -12497,6 +12550,9 @@ setTimeout(() => {
       State.originalPageHeight = first.heightMm;
       if (UI.inputPageWidth) UI.inputPageWidth.value = first.widthMm;
       if (UI.inputPageHeight) UI.inputPageHeight.value = first.heightMm;
+      if (typeof window.refreshProductRefRatio === 'function') {
+        window.refreshProductRefRatio(first.widthMm, first.heightMm);
+      }
     }
 
     if (typeof _bitmapLruMap !== 'undefined') _bitmapLruMap.clear();
