@@ -271,10 +271,10 @@
 
   <!-- TOP CONTROL BAR (36px Adobe Illustrator style) -->
   <header class="top-bar h-[36px] bg-[#383838] border-b border-[#1e1e1e] px-2 flex items-center justify-between gap-2 shrink-0 z-20 text-[11px] overflow-x-auto">
-    <!-- Left: Open, Loaded File Pill -->
-    <div class="flex items-center gap-1 shrink-0">
-      <button id="btnOpenPdf" class="h-[24px] flex items-center gap-1.5 px-2 bg-[#262626] hover:bg-[#424242] text-[#d6d6d6] border border-[#474747] rounded-[2px] text-[11px] font-medium transition cursor-pointer whitespace-nowrap" title="Atidaryti PDF arba PNG/JPEG failą">
-        <svg class="pp-icon w-3 h-3 text-[#999999]" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+    <!-- Left: Open, Loaded File Pill, Reset -->
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="btnOpenPdf" class="h-[24px] flex items-center gap-1.5 px-2.5 bg-[#4a4d52] hover:bg-[#5a5e65] text-white border border-[#6b7280] rounded-[2px] text-[11px] font-semibold transition cursor-pointer whitespace-nowrap" title="Atidaryti PDF arba PNG/JPEG failą">
+        <svg class="pp-icon w-3.5 h-3.5 text-white" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
         <span data-i18n="open">Atidaryti</span>
       </button>
 
@@ -282,6 +282,11 @@
         <svg class="pp-icon w-3 h-3 text-[#999999]" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
         <span id="sidebarFileStatus" class="truncate text-[#d6d6d6] font-medium">16 psl. (A5)</span>
         <svg class="pp-icon w-2.5 h-2.5 text-[#999999]" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+
+      <button id="btnResetAll" type="button" class="h-[24px] flex items-center gap-1.5 px-2.5 bg-transparent hover:bg-[rgba(239,68,68,0.16)] text-[#f87171] border border-[rgba(248,113,113,0.35)] rounded-[2px] text-[11px] font-medium transition cursor-pointer whitespace-nowrap" title="Reset (Atstatyti visus nustatymus į pradinius)">
+        <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+        <span>Reset</span>
       </button>
     </div>
 
@@ -356,24 +361,20 @@
   <div id="mainWorkspace" class="flex flex-1 overflow-hidden relative">
 
     <!-- LEFT VERTICAL TOOL STRIP (40px Adobe Illustrator style) -->
-    <aside id="leftToolStrip" class="w-[40px] bg-[#323232] border-r border-[#1e1e1e] flex flex-col items-center py-1.5 gap-1 shrink-0 z-20">
-      <button id="btnAutoPlay" class="w-[28px] h-[28px] flex items-center justify-center bg-transparent hover:bg-[#424242] text-[#999999] hover:text-[#d6d6d6] rounded-[2px] transition cursor-pointer" title="Auto (Automatinis peržiūros vartymas)">
-        <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+    <aside id="leftToolStrip" class="w-[40px] bg-[#323232] border-r border-[#1e1e1e] flex flex-col items-center py-1.5 gap-1.5 shrink-0 z-20">
+      <button id="btnAutoPlay" class="w-[30px] h-[30px] flex items-center justify-center bg-transparent hover:bg-[#424242] text-[#e5e7eb] hover:text-white rounded-[2px] transition cursor-pointer" title="Auto (Automatinis peržiūros vartymas)">
+        <svg class="pp-icon !w-4 !h-4" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
       </button>
 
-      <button id="btnToggleCutView" class="w-[28px] h-[28px] flex items-center justify-center bg-transparent hover:bg-[#424242] text-[#999999] hover:text-[#d6d6d6] rounded-[2px] transition cursor-pointer" title="Cut Contour (Perjungti tarp spaudos ir kirtimo lanko)">
-        <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
+      <button id="btnToggleCutView" class="w-[30px] h-[30px] flex items-center justify-center bg-transparent hover:bg-[#424242] text-[#e5e7eb] hover:text-white rounded-[2px] transition cursor-pointer" title="Cut Contour (Perjungti tarp spaudos ir kirtimo lanko)">
+        <svg class="pp-icon !w-4 !h-4" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
         <span id="labelCutView" class="sr-only">Kirtimas</span>
       </button>
 
       <div class="w-5 h-[1px] bg-[#424242] my-0.5"></div>
 
-      <button id="btnSampleDoc" class="w-[28px] h-[28px] flex items-center justify-center bg-transparent hover:bg-[#424242] text-[#999999] hover:text-[#d6d6d6] rounded-[2px] transition cursor-pointer" title="Demo (Sugeneruoti 16 psl. pavyzdinį leidinį)">
-        <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-      </button>
-
-      <button id="btnResetAll" type="button" class="w-[28px] h-[28px] flex items-center justify-center bg-transparent hover:bg-[#424242] text-[#999999] hover:text-[#d6d6d6] rounded-[2px] transition cursor-pointer" title="Reset (Atstatyti visus nustatymus į pradinius)">
-        <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+      <button id="btnSampleDoc" class="w-[30px] h-[30px] flex items-center justify-center bg-transparent hover:bg-[#424242] text-[#e5e7eb] hover:text-white rounded-[2px] transition cursor-pointer" title="Demo (Sugeneruoti 16 psl. pavyzdinį leidinį)">
+        <svg class="pp-icon !w-4 !h-4" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
       </button>
     </aside>
 
