@@ -6446,11 +6446,20 @@ function renderImpositionCanvas() {
         ctx.strokeRect(trimXPx, trimYPx, trimWPx, trimHPx);
         ctx.setLineDash([]);
 
-        if (stateRef.cachedContourPoints && stateRef.cachedContourPoints.length >= 3 && State.contourMode !== 'box') {
-          drawSlotCutContour(ctx, { x: trimXPx, y: trimYPx, width: trimWPx, height: trimHPx });
-        } else {
-          drawCutContour(ctx, trimXPx - cutOffPx, trimYPx - cutOffPx, trimWPx + cutOffPx * 2, trimHPx + cutOffPx * 2, { width: trimWPx });
+        const cachedImg = (typeof touchBitmapCacheLru === 'function') ? touchBitmapCacheLru(pageNum) : State.pageRenderCache[pageNum];
+        if (State.contourMode !== 'box' && cachedImg && typeof window.updateCachedAlphaContour === 'function') {
+          window.updateCachedAlphaContour(cachedImg, pageNum);
         }
+
+        ctx.save();
+        ctx.translate(slotCenterX, slotCenterY);
+        ctx.rotate((totalRot * Math.PI) / 180);
+        if (stateRef.cachedContourPoints && stateRef.cachedContourPoints.length >= 3 && State.contourMode !== 'box') {
+          drawSlotCutContour(ctx, { x: -srcWPx / 2, y: -srcHPx / 2, width: srcWPx, height: srcHPx });
+        } else {
+          drawCutContour(ctx, -srcWPx / 2 - cutOffPx, -srcHPx / 2 - cutOffPx, srcWPx + cutOffPx * 2, srcHPx + cutOffPx * 2, { width: srcWPx });
+        }
+        ctx.restore();
 
         ctx.fillStyle = '#a855f7';
         ctx.font = 'bold 9px JetBrains Mono, monospace';
@@ -10247,9 +10256,24 @@ function setupEventListeners() {
       showToast(State.cutContourEnabled ? 'Kirtimo kontūras įjungtas (+2mm)' : 'Kirtimo kontūras išjungtas');
     });
   }
+  const invalidateAndReextractContour = () => {
+    State.cachedContourPoints = null;
+    if (window.state) {
+      state.cachedContourPoints = null;
+      state._lastContourKey = null;
+    }
+    const firstSlot = (typeof window.getActiveSheetSlots === 'function' ? window.getActiveSheetSlots()[0] : null);
+    const pNum = firstSlot?.page || 1;
+    const cachedImg = (typeof touchBitmapCacheLru === 'function') ? touchBitmapCacheLru(pNum) : State.pageRenderCache[pNum];
+    if (State.contourMode !== 'box' && cachedImg && typeof window.updateCachedAlphaContour === 'function') {
+      window.updateCachedAlphaContour(cachedImg, pNum);
+    }
+  };
+
   if (UI.selectContourMode) {
     UI.selectContourMode.addEventListener('change', (e) => {
       State.contourMode = e.target.value;
+      invalidateAndReextractContour();
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
     });
   }
@@ -10261,19 +10285,21 @@ function setupEventListeners() {
       const val = parseFloat(e.target.value);
       State.cutOffsetMm = !isNaN(val) ? val : 2;
       if (UI.cutOffsetLabel) UI.cutOffsetLabel.textContent = `+${State.cutOffsetMm.toFixed(1)} mm`;
+      invalidateAndReextractContour();
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
     });
   }
   document.querySelectorAll('.quick-cut-offset').forEach(btn => {
     btn.addEventListener('click', (e) => {
       document.querySelectorAll('.quick-cut-offset').forEach(b => {
-        b.className = 'quick-cut-offset px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition cursor-pointer';
+        b.className = 'quick-cut-offset h-[28px] text-[11px] rounded-[6px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] cursor-pointer';
       });
-      e.currentTarget.className = 'quick-cut-offset px-2 py-1 rounded bg-fuchsia-500 text-zinc-950 font-bold transition cursor-pointer';
+      e.currentTarget.className = 'quick-cut-offset h-[28px] text-[11px] rounded-[6px] bg-[#2f7cf6] text-white font-semibold cursor-pointer';
       const off = parseFloat(e.currentTarget.getAttribute('data-val'));
       State.cutOffsetMm = !isNaN(off) ? off : 2;
       if (UI.inputCutOffset) UI.inputCutOffset.value = State.cutOffsetMm;
       if (UI.cutOffsetLabel) UI.cutOffsetLabel.textContent = `+${State.cutOffsetMm.toFixed(1)} mm`;
+      invalidateAndReextractContour();
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
       showToast(`Kirtimo linija: +${State.cutOffsetMm} mm`);
     });
@@ -11127,7 +11153,7 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
       });
     }
     normPts.bezierSegments = bezierSegments;
-    console.debug('[Contour]', {
+    console.log('[Contour]', {
       page: (opts && opts.page) || 1,
       w,
       h,
@@ -11901,6 +11927,13 @@ window.downloadImpositionPDF = async function() {
       if (exportCut && frontSlots.length > 0) {
         const cutPage = outPdf.addPage([sheetW_pt, sheetH_pt]);
         drawOpticalMarks(cutPage);
+        if (State.contourMode !== 'box' && (!State.cachedContourPoints || State.cachedContourPoints.length < 3)) {
+          const firstSlotPage = frontSlots[0]?.page || 1;
+          const cachedImg = (typeof touchBitmapCacheLru === 'function') ? touchBitmapCacheLru(firstSlotPage) : State.pageRenderCache[firstSlotPage];
+          if (cachedImg && typeof window.updateCachedAlphaContour === 'function') {
+            window.updateCachedAlphaContour(cachedImg, firstSlotPage);
+          }
+        }
         const alphaPts = State.cachedContourPoints;
         frontSlots.forEach(slot => {
           const slotX_pt = slot.x * ptPerMm;
