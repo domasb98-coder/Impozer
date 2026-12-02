@@ -11911,9 +11911,9 @@ window.downloadImpositionPDF = async function() {
       const drawW = imgW * scale;
       const drawH = imgH * scale;
       const imgOpts = rot === 90
-        ? { x: xPt + wPt, y: yPt, width: drawW, height: drawH, rotate: degrees(90) }
+        ? { x: xPt, y: yPt + hPt, width: drawW, height: drawH, rotate: degrees(-90) }
         : rot === 270
-          ? { x: xPt, y: yPt + hPt, width: drawW, height: drawH, rotate: degrees(-90) }
+          ? { x: xPt + wPt, y: yPt, width: drawW, height: drawH, rotate: degrees(90) }
           : rot === 180
             ? { x: xPt + wPt, y: yPt + hPt, width: drawW, height: drawH, rotate: degrees(180) }
             : { x: xPt, y: yPt, width: drawW, height: drawH, rotate: degrees(0) };
@@ -11929,9 +11929,9 @@ window.downloadImpositionPDF = async function() {
       : Math.min(wPt / embW, hPt / embH);
 
     const opts = rot === 90
-      ? { x: xPt + wPt, y: yPt, xScale: uniformScale, yScale: uniformScale, rotate: degrees(90) }
+      ? { x: xPt, y: yPt + hPt, xScale: uniformScale, yScale: uniformScale, rotate: degrees(-90) }
       : rot === 270
-        ? { x: xPt, y: yPt + hPt, xScale: uniformScale, yScale: uniformScale, rotate: degrees(-90) }
+        ? { x: xPt + wPt, y: yPt, xScale: uniformScale, yScale: uniformScale, rotate: degrees(90) }
         : rot === 180
           ? { x: xPt + wPt, y: yPt + hPt, xScale: uniformScale, yScale: uniformScale, rotate: degrees(180) }
           : { x: xPt, y: yPt, xScale: uniformScale, yScale: uniformScale, rotate: degrees(0) };
