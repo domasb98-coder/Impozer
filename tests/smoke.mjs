@@ -315,32 +315,35 @@ async function run() {
         if (!linesByPage.has(l.pageSeq)) linesByPage.set(l.pageSeq, []);
         linesByPage.get(l.pageSeq).push(l);
       });
-      const interiorLines = [];
+      const artworkOverlapLines = [];
       let totalExteriorTicks = 0;
       for (const [sIdx, lines] of linesByPage.entries()) {
         const sSlots = uploadState.slots.filter((sl) => !sl.deleted && sl.sheetIndex === sIdx && sl.side === 'front');
         if (sSlots.length === 0) continue;
-        const bMinX = Math.min(...sSlots.map((sl) => sl.x));
-        const bMaxX = Math.max(...sSlots.map((sl) => sl.x + sl.width));
-        const bMinY = Math.min(...sSlots.map((sl) => sl.y));
-        const bMaxY = Math.max(...sSlots.map((sl) => sl.y + sl.height));
         lines.forEach((l) => {
           totalExteriorTicks++;
-          const mx = (l.x1 + l.x2) / 2 / MM_TO_PT;
-          const myTop = uploadState.sheetHeight - ((l.y1 + l.y2) / 2 / MM_TO_PT);
-          if (mx > bMinX + 0.5 && mx < bMaxX - 0.5 && myTop > bMinY + 0.5 && myTop < bMaxY - 0.5) {
-            interiorLines.push({ sIdx, mx, myTop });
+          const lxMin = Math.min(l.x1, l.x2) / MM_TO_PT;
+          const lxMax = Math.max(l.x1, l.x2) / MM_TO_PT;
+          const lyTopMin = uploadState.sheetHeight - (Math.max(l.y1, l.y2) / MM_TO_PT);
+          const lyTopMax = uploadState.sheetHeight - (Math.min(l.y1, l.y2) / MM_TO_PT);
+          const hitsArtwork = sSlots.some((sl) =>
+            lxMax > sl.x + 0.1 && lxMin < sl.x + sl.width - 0.1 &&
+            lyTopMax > sl.y + 0.1 && lyTopMin < sl.y + sl.height - 0.1
+          );
+          if (hitsArtwork) {
+            artworkOverlapLines.push({ sIdx, lxMin, lyTopMin });
           }
         });
       }
       record(
         'Exterior Guillotine Marks',
-        totalExteriorTicks > 8 && interiorLines.length === 0,
-        `ticks=${totalExteriorTicks}, interior=${interiorLines.length}`
+        totalExteriorTicks > 8 && artworkOverlapLines.length === 0,
+        `ticks=${totalExteriorTicks}, overlaps=${artworkOverlapLines.length}`
       );
 
-      // Verify row vertical gaps never overlap/compress below configured gutterY
+      // Verify row vertical gaps respect >= 6mm when mixed-size strip marks are active
       let rowGapViolations = 0;
+      const minExpectedGap = Math.max(6, uploadState.gutterY);
       const bySheet = new Map();
       uploadState.slots.filter((sl) => !sl.deleted && sl.side === 'front').forEach((sl) => {
         if (!bySheet.has(sl.sheetIndex)) bySheet.set(sl.sheetIndex, []);
@@ -353,14 +356,14 @@ async function run() {
             const xOverlap = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 0.1;
             if (!xOverlap) continue;
             const yGap = a.y < b.y ? (b.y - (a.y + a.height)) : (a.y - (b.y + b.height));
-            if (yGap < uploadState.gutterY - 0.05) rowGapViolations++;
+            if (yGap < minExpectedGap - 0.05) rowGapViolations++;
           }
         }
       }
       record(
         'Consistent Row Gutter',
         rowGapViolations === 0,
-        `gutterY=${uploadState.gutterY}mm, violations=${rowGapViolations}`
+        `minStripGap=${minExpectedGap}mm, violations=${rowGapViolations}`
       );
 
       record(

@@ -3519,6 +3519,9 @@ function recalculateImposition() {
 
     const maxXLimit = Math.max(marginLeft + 10, sheetW - marginRight);
     const maxYLimit = Math.max(marginTop + 10, sheetH - marginBottom);
+    const chkCropMarksEl = document.getElementById('checkCropMarks');
+    const cropMarksActive = chkCropMarksEl ? Boolean(chkCropMarksEl.checked) : (state.marksEnabled !== false && State.cropMarks !== false);
+    const stripGutY = cropMarksActive ? Math.max(6, gutY) : gutY;
 
     let sheetIndex = 0;
     let stripRow = 0;
@@ -3553,7 +3556,7 @@ function recalculateImposition() {
         curX = marginLeft;
         placedX = curX;
         placedY = stripY;
-        subCol = { x: curX, w: item.slotW, nextY: stripY + item.slotH + gutY };
+        subCol = { x: curX, w: item.slotW, nextY: stripY + item.slotH + stripGutY };
         curX += item.slotW + gutX;
       } else if (
         subCol &&
@@ -3563,18 +3566,18 @@ function recalculateImposition() {
         // Sub-column vertical stacking inside the current horizontal guillotine strip
         placedX = subCol.x;
         placedY = subCol.nextY;
-        subCol.nextY = placedY + item.slotH + gutY;
+        subCol.nextY = placedY + item.slotH + stripGutY;
         stripH = Math.max(stripH, (placedY - stripY) + item.slotH);
       } else if (curX + item.slotW <= maxXLimit + 0.05 && item.slotH <= stripH + 0.05) {
         // Place horizontally to the right in the same strip
         placedX = curX;
         placedY = stripY;
         stripH = Math.max(stripH, item.slotH);
-        subCol = { x: curX, w: item.slotW, nextY: stripY + item.slotH + gutY };
+        subCol = { x: curX, w: item.slotW, nextY: stripY + item.slotH + stripGutY };
         curX += item.slotW + gutX;
       } else {
         // Close current strip with straight horizontal cut line and open a new strip
-        curY = stripY + stripH + gutY;
+        curY = stripY + stripH + stripGutY;
         stripRow++;
         stripH = 0;
         curX = marginLeft;
@@ -3591,7 +3594,7 @@ function recalculateImposition() {
         stripH = item.slotH;
         placedX = curX;
         placedY = stripY;
-        subCol = { x: curX, w: item.slotW, nextY: stripY + item.slotH + gutY };
+        subCol = { x: curX, w: item.slotW, nextY: stripY + item.slotH + stripGutY };
         curX += item.slotW + gutX;
       }
 
@@ -10209,51 +10212,54 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
     const outerBleedTop = Math.max(0, ...itemBoxes.filter(b => Math.abs(b.y1 - blockMinY) <= eps).map(b => b.bleedTop));
     const outerBleedBottom = Math.max(0, ...itemBoxes.filter(b => Math.abs(b.y2 - blockMaxY) <= eps).map(b => b.bleedBottom));
 
-    // 4. Determine Minimal Marks vs Exterior Guillotine Row/Column Cuts
-    // Mixed-size strips always emit exterior row/col guillotine ticks; uniform grids follow GUI toggle.
+    // 4. Group items into horizontal strips and decide Uniform Grid vs Per-Strip Guillotine Ticks
     const chkMinimal = document.getElementById('checkMinimalCrops');
     const chkGuillotine = document.getElementById('chkIndividualMarks') || document.getElementById('checkIndividualMarks');
-    const refW = itemBoxes[0].x2 - itemBoxes[0].x1;
-    const refH = itemBoxes[0].y2 - itemBoxes[0].y1;
-    const hasMixedSheetItems = Boolean(State.hasMixedSizes) || itemBoxes.some(b =>
-      Math.abs((b.x2 - b.x1) - refW) > 0.2 || Math.abs((b.y2 - b.y1) - refH) > 0.2
+
+    const sortedByY = [...itemBoxes].sort((a, b) => a.y1 - b.y1 || a.x1 - b.x1);
+    const strips = [];
+    for (const box of sortedByY) {
+      const targetStrip = strips.find(st =>
+        Math.min(st.maxY, box.y2) - Math.max(st.minY, box.y1) > 0.2
+      );
+      if (targetStrip) {
+        targetStrip.items.push(box);
+        targetStrip.minY = Math.min(targetStrip.minY, box.y1);
+        targetStrip.maxY = Math.max(targetStrip.maxY, box.y2);
+      } else {
+        strips.push({ minY: box.y1, maxY: box.y2, items: [box] });
+      }
+    }
+    strips.forEach(st => {
+      st.xEdges = dedupeCoords(st.items.flatMap(b => [b.x1, b.x2]), 0.2);
+    });
+
+    const allStripsShareSameX = strips.length <= 1 || strips.every(st =>
+      st.xEdges.length === strips[0].xEdges.length &&
+      st.xEdges.every((vx, i) => Math.abs(vx - strips[0].xEdges[i]) <= 0.2)
     );
-    const isMinimal = hasMixedSheetItems
+
+    const isMinimal = !allStripsShareSameX
       ? false
       : (chkMinimal
           ? (Boolean(chkMinimal.checked) && !(chkGuillotine && chkGuillotine.checked))
           : Boolean(state.marksMinimal && !state.marksEachItem && !state.individualMarks));
 
-    let uniqueX, uniqueY;
-    if (isMinimal) {
-      uniqueX = dedupeCoords([blockMinX, blockMaxX], 0.2);
-      uniqueY = dedupeCoords([blockMinY, blockMaxY], 0.2);
-    } else {
-      const rawX = [];
-      const rawY = [];
-      itemBoxes.forEach(b => {
-        rawX.push(b.x1, b.x2);
-        rawY.push(b.y1, b.y2);
-      });
-      uniqueX = dedupeCoords(rawX, 0.2);
-      uniqueY = dedupeCoords(rawY, 0.2);
-    }
-
     const weightPt = Number(State.cropWeight) || 0.25;
 
-    function drawSeg(x1, y1, x2, y2) {
+    function drawSeg(x1, y1, x2, y2, overrideWeightPt = weightPt) {
       if (isPdf && pdfPage && rgb) {
         const sheetH = Number(state.sheet?.height || State.sheetHeight) || 450;
         pdfPage.drawLine({
           start: { x: x1 * ptPerMm, y: (sheetH - y1) * ptPerMm },
           end: { x: x2 * ptPerMm, y: (sheetH - y2) * ptPerMm },
-          thickness: weightPt,
+          thickness: overrideWeightPt,
           color: rgb(0, 0, 0)
         });
       } else if (ctx) {
         ctx.save();
         ctx.strokeStyle = State.markInking === 'k100' ? '#18181b' : '#000000';
-        ctx.lineWidth = Math.max(0.25, weightPt) / (state.zoom || 1);
+        ctx.lineWidth = Math.max(0.25, overrideWeightPt) / (state.zoom || 1);
         ctx.beginPath();
         ctx.moveTo(x1, y1);
         ctx.lineTo(x2, y2);
@@ -10262,7 +10268,7 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
       }
     }
 
-    // 5. Project all ticks strictly outside the outer block perimeter (ZERO interior marks)
+    // 5. Exterior horizontal ticks on Left/Right perimeter + Uniform or Per-Strip vertical ticks
     const useBleedOrigin = (State.cropOffsetOrigin === 'bleed') || (!isPdf && Boolean(State.bleedArtwork));
     const effBleedLeft = useBleedOrigin ? outerBleedLeft : 0;
     const effBleedRight = useBleedOrigin ? outerBleedRight : 0;
@@ -10274,12 +10280,9 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
     const leftStartX = blockMinX - effBleedLeft - cropOffset;
     const rightStartX = blockMaxX + effBleedRight + cropOffset;
 
-    uniqueX.forEach(cutX => {
-      // Top margin tick (extending upward)
-      drawSeg(cutX, topStartY, cutX, topStartY - cropLength);
-      // Bottom margin tick (extending downward)
-      drawSeg(cutX, bottomStartY, cutX, bottomStartY + cropLength);
-    });
+    const uniqueY = isMinimal
+      ? dedupeCoords([blockMinY, blockMaxY], 0.2)
+      : dedupeCoords(itemBoxes.flatMap(b => [b.y1, b.y2]), 0.2);
 
     uniqueY.forEach(cutY => {
       // Left margin tick (extending leftward)
@@ -10287,6 +10290,30 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
       // Right margin tick (extending rightward)
       drawSeg(rightStartX, cutY, rightStartX + cropLength, cutY);
     });
+
+    if (allStripsShareSameX) {
+      const uniqueX = isMinimal
+        ? dedupeCoords([blockMinX, blockMaxX], 0.2)
+        : (strips[0]?.xEdges || dedupeCoords([blockMinX, blockMaxX], 0.2));
+
+      uniqueX.forEach(cutX => {
+        drawSeg(cutX, topStartY, cutX, topStartY - cropLength);
+        drawSeg(cutX, bottomStartY, cutX, bottomStartY + cropLength);
+      });
+    } else {
+      // Mixed-size strips: per-strip vertical ticks (3mm length, 1mm offset outside strip's own top/bottom, 0.25pt black)
+      const stripTickOffset = 1;
+      const stripTickLength = 3;
+      const stripTickWeight = 0.25;
+      strips.forEach(st => {
+        const sTopY = st.minY - stripTickOffset;
+        const sBotY = st.maxY + stripTickOffset;
+        st.xEdges.forEach(cutX => {
+          drawSeg(cutX, sTopY, cutX, sTopY - stripTickLength, stripTickWeight);
+          drawSeg(cutX, sBotY, cutX, sBotY + stripTickLength, stripTickWeight);
+        });
+      });
+    }
   }, null, 'drawCropMarks');
 };
 window.drawCropMarks = window._authoritativeDrawCropMarks;
