@@ -5012,10 +5012,44 @@ const attachAutoFitListeners = window.attachAutoFitListeners;
 /**
  * Background rasterization of a vector PDF page into image cache for fast canvas rendering.
  */
-const MAX_BITMAP_LRU_CACHE = 60;
+const MAX_BITMAP_LRU_CACHE = 300;
 const MAX_PDFJS_DOC_LRU = 20;
+const MAX_CONCURRENT_RENDERS = 5;
 const _bitmapLruMap = new Map();
 const _pdfJsDocLruMap = new Map();
+const _renderingPages = new Set();
+const _failedRenderPages = new Set();
+const _renderQueue = [];
+let _activeRenderCount = 0;
+let _redrawDebounceTimer = null;
+
+function getActiveSheetPageSet() {
+  const activeSlots = typeof window.getActiveSheetSlots === 'function' ? window.getActiveSheetSlots() : [];
+  const set = new Set();
+  for (let i = 0; i < activeSlots.length; i++) {
+    const p = activeSlots[i]?.page;
+    if (p != null) set.add(p);
+  }
+  return set;
+}
+
+function getEffectiveBitmapCacheLimit(activePageCount = 0) {
+  return Math.max(MAX_BITMAP_LRU_CACHE, activePageCount + 50);
+}
+
+function scheduleBatchedCanvasRedraw() {
+  if (_redrawDebounceTimer !== null) return;
+  _redrawDebounceTimer = setTimeout(() => {
+    _redrawDebounceTimer = null;
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => {
+        if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+      });
+    } else if (typeof renderImpositionCanvas === 'function') {
+      renderImpositionCanvas();
+    }
+  }, 150);
+}
 
 function putBitmapCacheLru(pageNum, canvasEl) {
   if (_bitmapLruMap.has(pageNum)) {
@@ -5023,12 +5057,18 @@ function putBitmapCacheLru(pageNum, canvasEl) {
   }
   _bitmapLruMap.set(pageNum, canvasEl);
   State.pageRenderCache[pageNum] = canvasEl;
-  while (_bitmapLruMap.size > MAX_BITMAP_LRU_CACHE) {
-    const oldestKey = _bitmapLruMap.keys().next().value;
-    _bitmapLruMap.delete(oldestKey);
-    const oldestMeta = (State.pdfPages || []).find(p => p.pageNumber === oldestKey);
+
+  const activeSet = getActiveSheetPageSet();
+  const limit = getEffectiveBitmapCacheLimit(activeSet.size);
+  if (_bitmapLruMap.size <= limit) return;
+
+  for (const key of Array.from(_bitmapLruMap.keys())) {
+    if (_bitmapLruMap.size <= limit) break;
+    if (activeSet.has(key)) continue; // Never evict pages currently visible on active sheet
+    _bitmapLruMap.delete(key);
+    const oldestMeta = (State.pdfPages || []).find(p => p.pageNumber === key);
     if (!oldestMeta || oldestMeta.sourceType !== 'image') {
-      delete State.pageRenderCache[oldestKey];
+      delete State.pageRenderCache[key];
     }
   }
 }
@@ -5084,17 +5124,18 @@ async function getPdfJsDocForSource(fileId) {
 }
 
 /**
- * On-demand lazy rasterization of a PDF or image page into an LRU bitmap cache (max 60 bitmaps).
+ * On-demand lazy rasterization of a PDF or image page into an LRU bitmap cache
+ * with bounded concurrency, duplicate suppression, failure tracking, and batched redraws.
  */
-async function renderPdfPageToCache(pageNum) {
-  if (touchBitmapCacheLru(pageNum) || State.pageRenderInProgress[pageNum]) return;
+async function _executeRenderPdfPage(pageNum) {
+  if (touchBitmapCacheLru(pageNum) || _failedRenderPages.has(pageNum)) return;
   const pageMeta = (State.pdfPages || []).find(p => p.pageNumber === pageNum);
   const srcEntry = (pageMeta && pageMeta.fileId && State.sourceFiles) ? State.sourceFiles[pageMeta.fileId] : null;
 
   if (srcEntry && srcEntry.type === 'image') {
     if (srcEntry.canvas) {
       putBitmapCacheLru(pageNum, srcEntry.canvas);
-      if (window.requestAnimationFrame) requestAnimationFrame(renderImpositionCanvas);
+      scheduleBatchedCanvasRedraw();
     }
     return;
   }
@@ -5104,7 +5145,10 @@ async function renderPdfPageToCache(pageNum) {
 
   try {
     const pdfDoc = srcEntry ? await getPdfJsDocForSource(pageMeta.fileId) : State.pdfJsDoc;
-    if (!pdfDoc) return;
+    if (!pdfDoc) {
+      _failedRenderPages.add(pageNum);
+      return;
+    }
     const localPageNum = Math.min(Math.max(1, (pageMeta && typeof pageMeta.sourcePageIdx === 'number' ? pageMeta.sourcePageIdx + 1 : pageNum)), pdfDoc.numPages);
     const page = await pdfDoc.getPage(localPageNum);
     const viewport = page.getViewport({ scale: 1.8 });
@@ -5144,12 +5188,38 @@ async function renderPdfPageToCache(pageNum) {
     if (pageNum === 1 && typeof window.updateCachedAlphaContour === 'function') {
       window.updateCachedAlphaContour(finalCanvas);
     }
+    scheduleBatchedCanvasRedraw();
   } catch (err) {
+    _failedRenderPages.add(pageNum);
     console.warn(`Error rendering page ${pageNum} to cache:`, err);
   } finally {
     delete State.pageRenderInProgress[pageNum];
-    if (window.requestAnimationFrame) requestAnimationFrame(renderImpositionCanvas);
+    _renderingPages.delete(pageNum);
   }
+}
+
+function _drainRenderQueue() {
+  while (_activeRenderCount < MAX_CONCURRENT_RENDERS && _renderQueue.length > 0) {
+    const nextPageNum = _renderQueue.shift();
+    if (nextPageNum == null || touchBitmapCacheLru(nextPageNum) || _failedRenderPages.has(nextPageNum)) {
+      _renderingPages.delete(nextPageNum);
+      continue;
+    }
+    _activeRenderCount++;
+    _executeRenderPdfPage(nextPageNum).finally(() => {
+      _activeRenderCount = Math.max(0, _activeRenderCount - 1);
+      _drainRenderQueue();
+    });
+  }
+}
+
+function renderPdfPageToCache(pageNum) {
+  if (pageNum == null || touchBitmapCacheLru(pageNum) || _renderingPages.has(pageNum) || _failedRenderPages.has(pageNum)) {
+    return;
+  }
+  _renderingPages.add(pageNum);
+  _renderQueue.push(pageNum);
+  _drainRenderQueue();
 }
 
 /**
@@ -5162,7 +5232,7 @@ function ensureVisibleSheetPagesRendered() {
     const pageNum = activeSlots[i]?.page;
     if (pageNum && !seen.has(pageNum)) {
       seen.add(pageNum);
-      if (!touchBitmapCacheLru(pageNum)) {
+      if (!touchBitmapCacheLru(pageNum) && !_renderingPages.has(pageNum) && !_failedRenderPages.has(pageNum)) {
         renderPdfPageToCache(pageNum);
       }
     }
