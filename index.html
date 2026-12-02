@@ -3192,6 +3192,27 @@ function recalculateImposition() {
   const isDuplicateChecked = Boolean(state.duplicatePages || State.duplicatePages || (chkDupEl && chkDupEl.checked));
 
   const expandedPages = window.getExpandedPagesList();
+  const hasExplicitEmptyState = (
+    Number(state.docPageCount) === 0 &&
+    (!Array.isArray(state.pdfPages) || state.pdfPages.length === 0) &&
+    (!Array.isArray(state.docPages) || state.docPages.length === 0)
+  );
+  if (hasExplicitEmptyState) {
+    state.slots = [];
+    State.slots = [];
+    state.totalSheets = 1;
+    State.totalSheets = 1;
+    state.totalPagesCount = 1;
+    state.currentSheetIndex = 0;
+    State.currentSheetIndex = 0;
+    state.currentSheet = 1;
+    State.currentSheet = 1;
+    if (typeof updateSheetNavigationUI === 'function') updateSheetNavigationUI();
+    if (typeof updateSideButtonsUI === 'function') updateSideButtonsUI();
+    if (typeof window.updateSlotCounter === 'function') window.updateSlotCounter();
+    if (typeof renderManualSlotsPanel === 'function') renderManualSlotsPanel();
+    return;
+  }
   const hasMixedSizes = !isBookletLike && !isManualMode && window.hasMixedPageSizes(expandedPages);
   State.hasMixedSizes = hasMixedSizes;
   if (window.state) window.state.hasMixedSizes = hasMixedSizes;
@@ -6363,6 +6384,7 @@ async function handlePdfUpload(fileOrFiles) {
               pageNumber: globalPageNum,
               sourcePageIdx: pIdx,
               sourceType: 'pdf',
+              sourceRotation: pageRotAngle,
               width: wMm,
               height: hMm,
               widthMm: wMm,
@@ -6649,13 +6671,12 @@ window.triggerRealDownload = function(content, filename, mimeType = 'image/svg+x
   const blobUrl = URL.createObjectURL(blob);
   let downloadSuccess = false;
 
-  // METHOD 1: Standard dynamic anchor click
+  // METHOD 1: Standard dynamic anchor click (no target="_blank" so native download triggers reliably)
   try {
     const a = document.createElement('a');
     a.style.display = 'none';
     a.href = blobUrl;
     a.download = filename;
-    a.target = '_blank';
     document.body.appendChild(a);
     a.click();
     setTimeout(() => {
@@ -6666,19 +6687,10 @@ window.triggerRealDownload = function(content, filename, mimeType = 'image/svg+x
     console.warn("Anchor download blocked by sandbox:", e);
   }
 
-  // METHOD 2: Open data URI directly in new tab as fallback
-  const openNewTab = () => {
-    const tab = window.open();
-    if (tab) {
-      tab.document.write(`<pre style="word-wrap:break-word;white-space:pre-wrap;">${escapeHtml(textData)}</pre>`);
-      tab.document.title = filename;
-    } else {
-      window.open(blobUrl, '_blank');
-    }
-  };
-
-  // METHOD 3: ALWAYS DISPLAY FALLBACK MODAL IF IN IFRAME PREVIEW
-  showExportModal(filename, textData, blobUrl);
+  // METHOD 3: Display fallback modal only if running inside sandboxed iframe or direct download failed
+  if (!downloadSuccess || window.self !== window.top) {
+    showExportModal(filename, textData, blobUrl);
+  }
 };
 
 function escapeHtml(str) {
@@ -7100,6 +7112,7 @@ window.exportPDF = window.downloadImpositionPDF;
 // 2. RE-HOOK ALL PDF EXPORT BUTTONS IN THE UI:
 function bindPdfExportButtons() {
   document.querySelectorAll('button').forEach(btn => {
+    if (btn.id === 'btnSavePdf') return;
     const txt = (btn.textContent || btn.title || '').toLowerCase();
     if (
       txt.includes('pdf') || 
@@ -8983,18 +8996,21 @@ function setupEventListeners() {
     window.__globalSheetClickBound = true;
     document.addEventListener('click', (e) => {
       const btn = e.target.closest('button, a, span, svg');
-      if (!btn) return;
+      if (!btn || btn.hasAttribute('download')) return;
+
+      const parent = btn.parentElement;
+      if (!parent || parent === document.body || parent === document.documentElement) return;
 
       const txt = (btn.innerText || btn.textContent || '').trim();
-      const parentTxt = (btn.parentElement?.innerText || '').trim();
-      const isPaginationControl = /\d+\s*\/\s*\d+/.test(parentTxt);
+      const parentTxt = (parent.innerText || '').trim();
+      const isPaginationControl = parentTxt.length <= 32 && /\d+\s*\/\s*\d+/.test(parentTxt);
 
       if (isPaginationControl) {
-        if (txt === '<' || txt === '‹' || btn.innerHTML.includes('chevron-left') || btn === btn.parentElement.firstElementChild) {
+        if (txt === '<' || txt === '‹' || btn.innerHTML.includes('chevron-left') || btn === parent.firstElementChild) {
           e.preventDefault();
           e.stopPropagation();
           window.setSheet((state.currentSheet || 1) - 1);
-        } else if (txt === '>' || txt === '›' || btn.innerHTML.includes('chevron-right') || btn === btn.parentElement.lastElementChild) {
+        } else if (txt === '>' || txt === '›' || btn.innerHTML.includes('chevron-right') || btn === parent.lastElementChild) {
           e.preventDefault();
           e.stopPropagation();
           window.setSheet((state.currentSheet || 1) + 1);
@@ -10323,9 +10339,8 @@ window.downloadImpositionPDF = async function() {
 
   const chkBoth = document.getElementById('checkExportBothSheets');
   const exportCut = Boolean(
-    (chkBoth ? chkBoth.checked : State.exportBothSheets) ||
-    State.exportCutSheet ||
-    State.cutContourEnabled
+    (State.cutContourEnabled || State.exportCutSheet) &&
+    (chkBoth ? chkBoth.checked : State.exportBothSheets)
   );
   const drawPlotterDots = Boolean(State.plotterMarks || exportCut);
 
@@ -10434,19 +10449,40 @@ window.downloadImpositionPDF = async function() {
   }
 
   function drawAssetRotated(targetPage, assetObj, xPt, yPt, wPt, hPt, rot) {
-    const opts = rot === 90
-      ? { x: xPt + wPt, y: yPt, width: hPt, height: wPt, rotate: degrees(90) }
-      : rot === 270
-        ? { x: xPt, y: yPt + hPt, width: hPt, height: wPt, rotate: degrees(-90) }
-        : rot === 180
-          ? { x: xPt + wPt, y: yPt + hPt, width: wPt, height: hPt, rotate: degrees(180) }
-          : { x: xPt, y: yPt, width: wPt, height: hPt, rotate: degrees(0) };
-
     if (assetObj.kind === 'image') {
-      targetPage.drawImage(assetObj.asset, opts);
-    } else {
-      targetPage.drawPage(assetObj.asset, opts);
+      const imgW = assetObj.asset.width || wPt;
+      const imgH = assetObj.asset.height || hPt;
+      const isRot90 = (rot === 90 || rot === 270);
+      const scale = isRot90 ? Math.min(hPt / imgW, wPt / imgH) : Math.min(wPt / imgW, hPt / imgH);
+      const drawW = imgW * scale;
+      const drawH = imgH * scale;
+      const imgOpts = rot === 90
+        ? { x: xPt + wPt, y: yPt, width: drawW, height: drawH, rotate: degrees(90) }
+        : rot === 270
+          ? { x: xPt, y: yPt + hPt, width: drawW, height: drawH, rotate: degrees(-90) }
+          : rot === 180
+            ? { x: xPt + wPt, y: yPt + hPt, width: drawW, height: drawH, rotate: degrees(180) }
+            : { x: xPt, y: yPt, width: drawW, height: drawH, rotate: degrees(0) };
+      targetPage.drawImage(assetObj.asset, imgOpts);
+      return;
     }
+
+    const embW = assetObj.asset.width || wPt;
+    const embH = assetObj.asset.height || hPt;
+    const isRot90 = (rot === 90 || rot === 270);
+    const uniformScale = isRot90
+      ? Math.min(hPt / embW, wPt / embH)
+      : Math.min(wPt / embW, hPt / embH);
+
+    const opts = rot === 90
+      ? { x: xPt + wPt, y: yPt, xScale: uniformScale, yScale: uniformScale, rotate: degrees(90) }
+      : rot === 270
+        ? { x: xPt, y: yPt + hPt, xScale: uniformScale, yScale: uniformScale, rotate: degrees(-90) }
+        : rot === 180
+          ? { x: xPt + wPt, y: yPt + hPt, xScale: uniformScale, yScale: uniformScale, rotate: degrees(180) }
+          : { x: xPt, y: yPt, xScale: uniformScale, yScale: uniformScale, rotate: degrees(0) };
+
+    targetPage.drawPage(assetObj.asset, opts);
   }
 
   async function renderSideToPdfPage(targetPage, slotsForSide) {
@@ -10457,7 +10493,9 @@ window.downloadImpositionPDF = async function() {
       const slotY_pt = (sheetH - slot.y - slot.height) * ptPerMm;
       const slotW_pt = slot.width * ptPerMm;
       const slotH_pt = slot.height * ptPerMm;
-      const rot = ((Number(slot.rotation || 0) + Number(State.globalRot || 0)) % 360 + 360) % 360;
+      const pageMeta = (State.pdfPages || []).find(p => p.pageNumber === slot.page);
+      const srcRotCcw = (pageMeta && pageMeta.sourceRotation) ? ((360 - pageMeta.sourceRotation) % 360) : 0;
+      const rot = ((Number(slot.rotation || 0) + Number(State.globalRot || 0) + srcRotCcw) % 360 + 360) % 360;
 
       const assetObj = await getEmbeddedAssetForPage(slot.page);
       if (assetObj) {
@@ -10626,7 +10664,37 @@ window.performFullReset = function(e) {
     window.pushHistoryState('Prieš Reset');
   }
 
-  // 1. Wipe all dragged coordinates, rotations, selections, and ghost slots
+  // 1. Wipe all uploaded pages, dragged coordinates, rotations, selections, and slots
+  state.pdfPages = [];
+  State.pdfPages = [];
+  state.pages = [];
+  State.pages = [];
+  state.docPages = [];
+  State.docPages = [];
+  state.docPageCount = 0;
+  State.docPageCount = 0;
+  state.sourceFiles = {};
+  State.sourceFiles = {};
+  state.sourcePdfBytes = null;
+  State.sourcePdfBytes = null;
+  state.pdfFileName = '';
+  State.pdfFileName = '';
+  state.pdfJsDoc = null;
+  State.pdfJsDoc = null;
+  state.pageRenderCache = {};
+  State.pageRenderCache = {};
+  state.pageRenderInProgress = {};
+  State.pageRenderInProgress = {};
+  state.hasMixedSizes = false;
+  State.hasMixedSizes = false;
+  state.combinationLayout = null;
+  State.combinationLayout = null;
+  state.manualSlots = {};
+  State.manualSlots = {};
+  state.customRotations = {};
+  State.customRotations = {};
+  state.itemRotations = {};
+  State.itemRotations = {};
   state.slots = [];
   State.slots = [];
   state.selectedSlots = [];
@@ -10636,12 +10704,25 @@ window.performFullReset = function(e) {
   state.globalRot = 0;
   state.autoFitRotation = 0;
   State.autoFitRotation = 0;
+  state.pageRotation = 0;
+  State.pageRotation = 0;
+  state.pageRotated = false;
+  State.pageRotated = false;
   state.cols = 1;
   State.cols = 1;
   state.rows = 1;
   State.rows = 1;
   state.duplicatePages = false;
   State.duplicatePages = false;
+  state.totalSheets = 1;
+  State.totalSheets = 1;
+  state.totalPagesCount = 1;
+  state.currentSheetIndex = 0;
+  State.currentSheetIndex = 0;
+  state.currentSheet = 1;
+  State.currentSheet = 1;
+  state.currentSide = 'front';
+  State.currentSide = 'front';
   const colIn = document.getElementById('inputCols') || document.getElementById('gridCols');
   const rowIn = document.getElementById('inputRows') || document.getElementById('gridRows');
   if (colIn) colIn.value = 1;
@@ -10662,9 +10743,12 @@ window.performFullReset = function(e) {
   const modeSelect = document.getElementById('impositionMode') || document.getElementById('selectMode') || document.querySelector('select[name="impositionMode"]');
   if (modeSelect) modeSelect.value = 'sequential';
 
-  // 3. Trigger clean grid recalculation from scratch
-  if (typeof window.generateGrid === 'function') window.generateGrid();
-  else if (typeof recalculateImposition === 'function') recalculateImposition();
+  // 3. Keep slots cleared and reset sheet counters/UI
+  if (typeof recalculateImposition === 'function') recalculateImposition();
+  if (typeof updateStatusBadge === 'function') updateStatusBadge();
+  if (typeof updateSheetNavigationUI === 'function') updateSheetNavigationUI();
+  if (typeof updateSideButtonsUI === 'function') updateSideButtonsUI();
+  if (typeof renderPageList === 'function') renderPageList();
 
   // 4. Reset viewport pan & zoom (Fit Sheet)
   state.panX = 0;
@@ -10679,6 +10763,7 @@ window.performFullReset = function(e) {
   if (typeof window.updateSlotCounter === 'function') window.updateSlotCounter();
   if (typeof window.pushHistoryState === 'function') window.pushHistoryState('Švarus Reset');
   if (typeof renderCanvas === 'function') renderCanvas();
+  else if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
 };
 
 function bindResetButton() {
