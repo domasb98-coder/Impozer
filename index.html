@@ -232,10 +232,10 @@
       stroke-linejoin: round;
     }
 
-    /* Desktop Side-by-Side: 260px Adobe Illustrator Properties Panel */
+    /* Desktop Side-by-Side: 280px Inspector Panel */
     body.layout-desktop #mainWorkspace { flex-direction: row !important; }
     body.layout-desktop #previewArea { height: 100% !important; flex: 1 1 0% !important; min-width: 400px !important; width: auto !important; border-width: 0px !important; background-color: var(--pp-bg-canvas) !important; }
-    body.layout-desktop #settingsArea { height: 100% !important; width: 260px !important; max-width: 260px !important; min-width: 260px !important; flex: 0 0 260px !important; display: flex !important; background-color: var(--pp-bg-panel) !important; border-left: 1px solid var(--pp-border-outer) !important; }
+    body.layout-desktop #settingsArea { height: 100% !important; width: 280px !important; max-width: 280px !important; min-width: 280px !important; flex: 0 0 280px !important; display: flex !important; background-color: var(--pp-bg-panel) !important; border-left: 1px solid var(--pp-border-outer) !important; }
     body.layout-desktop #mobileSubToolbar { display: none !important; }
 
     /* Mobile Views */
@@ -444,47 +444,63 @@
         <div id="sidebarPageListContainer" class="flex flex-col gap-1 max-h-32 overflow-y-auto custom-scrollbar pr-0.5"></div>
       </div>
 
-      <!-- 1. PRESETS (iš karto viršuje be sunkių rėmelių) -->
-      <div class="px-4 py-3.5 border-b border-white/[0.06] bg-[#2b2d30] space-y-2 shrink-0">
-        <div class="flex items-center justify-between">
-          <span class="pp-section-title flex items-center gap-1.5">
-            <svg class="fa-bookmark pp-icon w-3.5 h-3.5 text-[#9ca3af]" viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg> Šablonai
-          </span>
-          <div class="flex items-center gap-0.5">
-            <button id="btnExportPresets" class="h-[24px] w-[24px] flex items-center justify-center hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] rounded-[5px] transition cursor-pointer" title="Eksportuoti šablonus į .json failą">
-              <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            </button>
-            <button id="btnImportPresets" class="h-[24px] w-[24px] flex items-center justify-center hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] rounded-[5px] transition cursor-pointer" title="Importuoti šablonus iš .json failo">
-              <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            </button>
-            <button id="btnSavePresetModal" class="h-[24px] px-2 hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] text-[11px] font-medium rounded-[5px] transition cursor-pointer">
-              + Įrašyti
-            </button>
-          </div>
-        </div>
-
-        <select id="selectPreset" class="w-full h-[28px] bg-[#1e1f22] rounded-[6px] px-2.5 text-[12px] text-[#e4e4e7] cursor-pointer focus:outline-none">
-          <option value="">-- Šablonas --</option>
-        </select>
-
-        <!-- Hidden Preset Filter & Catalog Containers (kept in DOM for JS safety) -->
-        <div class="hidden">
-          <button class="preset-filter-btn" data-filter="all" data-i18n="filter_all">Visi</button>
-          <button class="preset-filter-btn" data-filter="booklet" data-i18n="filter_booklet">Knygelės</button>
-          <button class="preset-filter-btn" data-filter="cards" data-i18n="filter_cards">Vizitinės</button>
-          <button class="preset-filter-btn" data-filter="flyers" data-i18n="filter_flyers">Skrajutės</button>
-          <button class="preset-filter-btn" data-filter="cutstack" data-i18n="filter_cutstack">Cut&Stack</button>
-          <button class="preset-filter-btn" data-filter="offset" data-i18n="filter_offset">Ofsetas</button>
-          <button class="preset-filter-btn" data-filter="custom" data-i18n="filter_custom">Mano</button>
-        </div>
-        <div id="presetDescription" class="hidden text-[11px] leading-[1.4] text-[#9ca3af]"></div>
-        <div id="presetsListContainer" class="hidden"></div>
+      <!-- 28px INSPECTOR TABS: [ Layout | Marks | Cut ] -->
+      <div id="inspectorTabsBar" class="h-[28px] bg-[#2a2a2a] border-b border-[#1e1e1e] grid grid-cols-3 shrink-0">
+        <button type="button" data-inspector-tab="layout" onclick="window.switchInspectorTab('layout')" class="inspector-tab-btn h-full text-[11px] font-semibold text-white border-b-2 border-[#2680eb] bg-[#323232] transition cursor-pointer">Layout</button>
+        <button type="button" data-inspector-tab="marks" onclick="window.switchInspectorTab('marks')" class="inspector-tab-btn h-full text-[11px] font-medium text-[#999999] hover:text-[#e5e7eb] border-b-2 border-transparent transition cursor-pointer">Marks</button>
+        <button type="button" data-inspector-tab="cut" onclick="window.switchInspectorTab('cut')" class="inspector-tab-btn h-full text-[11px] font-medium text-[#999999] hover:text-[#e5e7eb] border-b-2 border-transparent transition cursor-pointer">Cut</button>
       </div>
+      <script>
+        window.switchInspectorTab = function(tabName) {
+          ['layout', 'marks', 'cut'].forEach(function(name) {
+            var panel = document.getElementById('tabPanel' + name.charAt(0).toUpperCase() + name.slice(1));
+            if (panel) panel.classList.toggle('hidden', name !== tabName);
+            var btn = document.querySelector('.inspector-tab-btn[data-inspector-tab="' + name + '"]');
+            if (btn) {
+              btn.className = name === tabName
+                ? 'inspector-tab-btn h-full text-[11px] font-semibold text-white border-b-2 border-[#2680eb] bg-[#323232] transition cursor-pointer'
+                : 'inspector-tab-btn h-full text-[11px] font-medium text-[#999999] hover:text-[#e5e7eb] border-b-2 border-transparent transition cursor-pointer';
+            }
+          });
+        };
+      </script>
 
-      <!-- 2. INSPECTOR SECTIONS -->
-      <div class="grid grid-cols-1 gap-0 overflow-y-auto custom-scrollbar flex-1 content-start bg-[#2b2d30] pb-4">
-        
-        <div class="flex flex-col">
+      <!-- 2. INSPECTOR SECTIONS (Tabbed: Layout | Marks | Cut) -->
+      <div class="grid grid-cols-1 gap-0 overflow-y-auto custom-scrollbar flex-1 content-start bg-[#2b2d30] pb-2">
+
+        <!-- TAB 1: LAYOUT (Active by default) -->
+        <div id="tabPanelLayout" class="flex flex-col">
+
+          <!-- Compact 1-row Presets Bar -->
+          <div class="px-3 py-2 border-b border-white/[0.06] bg-[#2b2d30] shrink-0">
+            <div class="flex items-center gap-1">
+              <svg class="fa-bookmark pp-icon w-3.5 h-3.5 text-[#9ca3af] shrink-0" viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+              <select id="selectPreset" class="flex-1 min-w-0 h-[26px] bg-[#1e1f22] rounded-[5px] px-2 text-[11px] text-[#e4e4e7] cursor-pointer focus:outline-none">
+                <option value="">-- Šablonas --</option>
+              </select>
+              <button id="btnExportPresets" class="h-[24px] w-[24px] flex items-center justify-center hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] rounded-[4px] transition cursor-pointer shrink-0" title="Eksportuoti šablonus į .json failą">
+                <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              </button>
+              <button id="btnImportPresets" class="h-[24px] w-[24px] flex items-center justify-center hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] rounded-[4px] transition cursor-pointer shrink-0" title="Importuoti šablonus iš .json failo">
+                <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              </button>
+              <button id="btnSavePresetModal" class="h-[24px] px-1.5 hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] text-[11px] font-medium rounded-[4px] transition cursor-pointer shrink-0">
+                +
+              </button>
+            </div>
+            <!-- Hidden Preset Filter & Catalog & Description Containers (kept in DOM for JS safety) -->
+            <div class="hidden">
+              <button class="preset-filter-btn" data-filter="all" data-i18n="filter_all">Visi</button>
+              <button class="preset-filter-btn" data-filter="booklet" data-i18n="filter_booklet">Knygelės</button>
+              <button class="preset-filter-btn" data-filter="cards" data-i18n="filter_cards">Vizitinės</button>
+              <button class="preset-filter-btn" data-filter="flyers" data-i18n="filter_flyers">Skrajutės</button>
+              <button class="preset-filter-btn" data-filter="cutstack" data-i18n="filter_cutstack">Cut&Stack</button>
+              <button class="preset-filter-btn" data-filter="offset" data-i18n="filter_offset">Ofsetas</button>
+              <button class="preset-filter-btn" data-filter="custom" data-i18n="filter_custom">Mano</button>
+              <div id="presetDescription"></div>
+              <div id="presetsListContainer"></div>
+            </div>
+          </div>
 
           <!-- Imposition -->
           <div class="pp-section space-y-2.5">
@@ -691,7 +707,8 @@
 
         </div>
 
-        <div class="flex flex-col">
+        <!-- TAB 2: MARKS (Bleed + Print & Crop Marks) -->
+        <div id="tabPanelMarks" class="hidden flex flex-col">
 
           <!-- Bleed Settings -->
           <div class="pp-section space-y-2.5">
@@ -898,6 +915,11 @@
               <span id="cropsSummaryInfo" class="hidden">2mm užlaida • 5mm ilgis • 2mm atitraukimas • 0.25pt storis</span>
             </div>
           </div>
+
+        </div>
+
+        <!-- TAB 3: CUT (Print & Cut) -->
+        <div id="tabPanelCut" class="hidden flex flex-col">
 
           <!-- Cut Contour (Print & Cut) -->
           <div id="cutContourSection" class="pp-section space-y-2.5">
@@ -7741,10 +7763,10 @@ function applyLayoutMode(mode) {
     }
     if (setArea) {
       setArea.style.display = "flex";
-      setArea.style.width = "290px";
-      setArea.style.maxWidth = "290px";
+      setArea.style.width = "280px";
+      setArea.style.maxWidth = "280px";
       setArea.style.height = "100%";
-      setArea.style.flex = "0 0 290px";
+      setArea.style.flex = "0 0 280px";
     }
   } else {
     if (setArea) {
