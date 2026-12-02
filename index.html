@@ -6287,13 +6287,33 @@ function setupZoomAndPanHandlers() {
     setZoom(newZoom, e.clientX, e.clientY);
   }, { passive: false });
 
-  // 2. Clean Viewport Panning (Middle-mouse or Spacebar + Left-drag)
+  // 2. Clean Viewport Panning (Middle-mouse, Spacebar + Left-drag, or Empty Pasteboard Left-drag)
   let isPanningViewport = false;
+  let panMoved = false;
   let panStartX = 0, panStartY = 0;
   let initialPanX = 0, initialPanY = 0;
 
+  const isPointOutsideSheet = (clientX, clientY) => {
+    if (!vp) return false;
+    const rect = vp.getBoundingClientRect();
+    const dpr = (canvas && vp.clientWidth > 0) ? (canvas.width / vp.clientWidth) : 1;
+    const cW = canvas ? canvas.width : vp.clientWidth * dpr;
+    const cH = canvas ? canvas.height : vp.clientHeight * dpr;
+    const sheetW = Number(State.sheetWidth) || 320;
+    const sheetH = Number(State.sheetHeight) || 450;
+    const mmToPx = (Number(State.zoom) || 1) * dpr;
+    const drawW = sheetW * mmToPx;
+    const drawH = sheetH * mmToPx;
+    const drawX = (cW - drawW) / 2 + (Number(State.panX) || 0);
+    const drawY = (cH - drawH) / 2 + (Number(State.panY) || 0);
+    const px = (clientX - rect.left) * dpr;
+    const py = (clientY - rect.top) * dpr;
+    return px < drawX || px > drawX + drawW || py < drawY || py > drawY + drawH;
+  };
+
   resetViewportDragStateFn = () => {
     isPanningViewport = false;
+    panMoved = false;
     if (vp) {
       vp.classList.remove("cursor-grabbing");
       vp.classList.add("cursor-grab");
@@ -6303,10 +6323,14 @@ function setupZoomAndPanHandlers() {
   vp.addEventListener("mousedown", (e) => {
     if (isFloatingUiTarget(e.target)) return;
     const stateRef = (typeof state !== 'undefined') ? state : State;
-    const isPanTrigger = (e.button === 1) || (e.button === 0 && stateRef.isSpacePressed);
+    const isPanTrigger =
+      (e.button === 1) ||
+      (e.button === 0 && stateRef.isSpacePressed) ||
+      (e.button === 0 && isPointOutsideSheet(e.clientX, e.clientY));
     if (!isPanTrigger) return;
     e.preventDefault();
     isPanningViewport = true;
+    panMoved = false;
     panStartX = e.clientX;
     panStartY = e.clientY;
     initialPanX = Number.isFinite(State.panX) ? State.panX : 0;
@@ -6317,6 +6341,9 @@ function setupZoomAndPanHandlers() {
 
   window.addEventListener("mousemove", (e) => {
     if (!isPanningViewport) return;
+    if (Math.abs(e.clientX - panStartX) > 3 || Math.abs(e.clientY - panStartY) > 3) {
+      panMoved = true;
+    }
     const dpr = (canvas && vp && vp.clientWidth > 0) ? (canvas.width / vp.clientWidth) : 1;
     State.panX = initialPanX + (e.clientX - panStartX) * dpr;
     State.panY = initialPanY + (e.clientY - panStartY) * dpr;
@@ -6330,7 +6357,12 @@ function setupZoomAndPanHandlers() {
 
   window.addEventListener("mouseup", () => {
     if (isPanningViewport) {
+      if (panMoved) {
+        window.__suppressNextCanvasClick = true;
+        setTimeout(() => { window.__suppressNextCanvasClick = false; }, 50);
+      }
       isPanningViewport = false;
+      panMoved = false;
       vp.classList.remove("cursor-grabbing");
       vp.classList.add("cursor-grab");
     }
