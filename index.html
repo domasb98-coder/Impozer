@@ -278,6 +278,11 @@
         <span data-i18n="open">Atidaryti</span>
       </button>
 
+      <button id="btnSavePdf" class="h-[24px] flex items-center justify-center gap-1.5 px-3 bg-[#2680eb] hover:bg-[#378ef0] text-white border border-[#2680eb] rounded-[2px] text-[11px] font-semibold transition cursor-pointer whitespace-nowrap" title="Išsaugoti spaudos PDF">
+        <svg class="pp-icon w-3 h-3" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span data-i18n="export">Eksportuoti</span>
+      </button>
+
       <button type="button" onclick="document.getElementById('sidebarPagesSection')?.classList.toggle('hidden')" class="h-[24px] max-w-[180px] px-2 bg-[#262626] hover:bg-[#424242] border border-[#474747] rounded-[2px] text-[11px] text-[#999999] hover:text-[#d6d6d6] flex items-center gap-1.5 transition cursor-pointer shrink-0" title="Rodyti / slėpti dokumento puslapių sąrašą">
         <svg class="pp-icon w-3 h-3 text-[#999999]" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
         <span id="sidebarFileStatus" class="truncate text-[#d6d6d6] font-medium">16 psl. (A5)</span>
@@ -323,11 +328,6 @@
       <button id="btnLayoutToggle" class="layout-toggle-btn h-[24px] flex items-center gap-1 px-2 bg-[#262626] hover:bg-[#424242] text-[#999999] hover:text-[#d6d6d6] border border-[#474747] rounded-[2px] transition text-[11px] font-medium cursor-pointer shrink-0" title="Perjungti tarp PC ir Mobilaus rodinio">
         <svg class="layout-toggle-icon pp-icon w-3 h-3" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
         <span class="layout-toggle-label" id="layoutToggleLabel">PC</span>
-      </button>
-
-      <button id="btnSavePdf" class="h-[24px] flex items-center justify-center gap-1.5 px-3 bg-[#2680eb] hover:bg-[#378ef0] text-white border border-[#2680eb] rounded-[2px] text-[11px] font-semibold transition cursor-pointer whitespace-nowrap" title="Išsaugoti spaudos PDF">
-        <svg class="pp-icon w-3 h-3" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        <span data-i18n="export">Eksportuoti</span>
       </button>
 
       <!-- Hidden backwards-compat nodes preserved in DOM -->
