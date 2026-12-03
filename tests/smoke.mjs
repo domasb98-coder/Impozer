@@ -518,6 +518,43 @@ async function run() {
       `bezierCurves=${roundedCutCheck.bezierCount ?? 0}`
     );
 
+    // 5c. Auto-Bleed underlay + Plotter Marks OFF check
+    const autoBleedCheck = await page.evaluate(async () => {
+      let capturedBlob = null;
+      const origDl = window.triggerRealDownload;
+      window.triggerRealDownload = (blob) => { capturedBlob = blob; };
+      try {
+        if (typeof loadDemoSticker === 'function') loadDemoSticker();
+        State.autoBleed = true;
+        State.bleedMm = 2;
+        State.bleedArtwork = true;
+        State.plotterMarks = false;
+        State.cutContourEnabled = true;
+        State.cutExportMode = '2page';
+        if (typeof recalculateImposition === 'function') recalculateImposition();
+        await window.downloadImpositionPDF();
+        if (!capturedBlob) return { ok: false, reason: 'no blob' };
+        const buf = await capturedBlob.arrayBuffer();
+        const doc = await PDFLib.PDFDocument.load(buf);
+        const pages = doc.getPages();
+        const bleedCanvas = window.buildAutoBleedCanvas(State.pageRenderCache[1], { top: 2, right: 2, bottom: 2, left: 2 }, 50, 50, false, 1);
+        return {
+          ok: pages.length >= 2 && Boolean(bleedCanvas) && bleedCanvas.width > 400 && bleedCanvas.height > 400,
+          pages: pages.length,
+          bleedW: bleedCanvas ? bleedCanvas.width : 0
+        };
+      } finally {
+        window.triggerRealDownload = origDl;
+        State.cutContourEnabled = false;
+        State.plotterMarks = true;
+      }
+    });
+    record(
+      'Auto-Bleed Underlay PDF',
+      autoBleedCheck.ok,
+      `pages=${autoBleedCheck.pages ?? 0}, bleedW=${autoBleedCheck.bleedW ?? 0}`
+    );
+
     // 6. Console & page errors
     record(
       'Console & Runtime Errors',

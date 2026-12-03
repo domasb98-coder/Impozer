@@ -1224,7 +1224,11 @@
                 </label>
               </div>
 
-              <div class="pt-0.5">
+              <div class="pt-0.5 space-y-1.5">
+                <label class="flex items-center gap-1.5 cursor-pointer text-[#e4e4e7] text-[11px]">
+                  <input type="checkbox" id="checkAutoBleed" checked class="rounded-[4px]">
+                  <span id="lblAutoBleed">Auto-užlaida (atspindėti kraštus)</span>
+                </label>
                 <label class="flex items-center gap-1.5 cursor-pointer text-[#9ca3af] hover:text-[#e4e4e7] text-[11px]">
                   <input type="checkbox" id="checkAsymmetricBleed" class="rounded-[4px]">
                   <span>Asimetrinės užlaidos (V/A/K/D)</span>
@@ -1818,6 +1822,7 @@ const State = window.State = {
   bleedRight: 2,
   bleedAsymmetric: false,
   bleedArtwork: true,
+  autoBleed: true,
   bleedBox: true,
   clipBleedToGutter: true,
   bookletZeroSpineBleed: true,
@@ -2894,6 +2899,9 @@ function applyUiTranslations(lang) {
   if (lblBackX) lblBackX.textContent = isEn ? 'Back Offset X:' : 'Nugarėlės X:';
   const lblBackY = document.getElementById('lblBackOffsetY');
   if (lblBackY) lblBackY.textContent = isEn ? 'Back Offset Y:' : 'Nugarėlės Y:';
+
+  const lblAutoBleed = document.getElementById('lblAutoBleed');
+  if (lblAutoBleed) lblAutoBleed.textContent = isEn ? 'Auto-Bleed (Mirror / Extend)' : 'Auto-užlaida (atspindėti kraštus)';
 
   const inputCropL = document.getElementById('inputCropLength');
   const cropLLabel = inputCropL?.closest('.unit-mm')?.parentElement?.previousElementSibling;
@@ -5951,6 +5959,110 @@ function ensureVisibleSheetPagesRendered() {
   }
 }
 
+window.buildAutoBleedCanvas = function(cachedImg, bleedObj, trimWMm, trimHMm, isAlphaShape, pageNum = 1) {
+  if (!cachedImg) return null;
+  const sw = cachedImg.naturalWidth || cachedImg.width || 0;
+  const sh = cachedImg.naturalHeight || cachedImg.height || 0;
+  if (!sw || !sh) return null;
+
+  const bT = Math.max(0, Number(bleedObj?.top) || 0);
+  const bR = Math.max(0, Number(bleedObj?.right) || 0);
+  const bB = Math.max(0, Number(bleedObj?.bottom) || 0);
+  const bL = Math.max(0, Number(bleedObj?.left) || 0);
+  if (bT === 0 && bR === 0 && bB === 0 && bL === 0) return null;
+
+  if (!State._autoBleedCache) State._autoBleedCache = {};
+  const cacheKey = `${pageNum}_${bT.toFixed(2)}_${bR.toFixed(2)}_${bB.toFixed(2)}_${bL.toFixed(2)}_${isAlphaShape ? 1 : 0}_${sw}x${sh}`;
+  if (State._autoBleedCache[cacheKey]) return State._autoBleedCache[cacheKey];
+
+  const pxPerMm = Math.min(8, Math.max(2, sw / Math.max(1, trimWMm || 50)));
+  const bTopPx = Math.round(bT * pxPerMm);
+  const bRightPx = Math.round(bR * pxPerMm);
+  const bBottomPx = Math.round(bB * pxPerMm);
+  const bLeftPx = Math.round(bL * pxPerMm);
+
+  const cw = sw + bLeftPx + bRightPx;
+  const ch = sh + bTopPx + bBottomPx;
+  const out = document.createElement('canvas');
+  out.width = cw;
+  out.height = ch;
+  const octx = out.getContext('2d');
+  if (!octx) return null;
+
+  if (isAlphaShape) {
+    const rPx = Math.max(1, Math.max(bTopPx, bRightPx, bBottomPx, bLeftPx));
+    const steps = 16;
+    for (let d = rPx; d >= 1; d -= Math.max(1, Math.floor(rPx / 4))) {
+      for (let s = 0; s < steps; s++) {
+        const ang = (s * Math.PI * 2) / steps;
+        octx.drawImage(cachedImg, bLeftPx + Math.cos(ang) * d, bTopPx + Math.sin(ang) * d, sw, sh);
+      }
+    }
+  } else {
+    // Top & Bottom mirrored strips
+    if (bTopPx > 0) {
+      const srcH = Math.min(sh, bTopPx);
+      octx.save();
+      octx.translate(bLeftPx, bTopPx);
+      octx.scale(1, -1);
+      octx.drawImage(cachedImg, 0, 0, sw, srcH, 0, 0, sw, bTopPx);
+      octx.restore();
+    }
+    if (bBottomPx > 0) {
+      const srcH = Math.min(sh, bBottomPx);
+      octx.save();
+      octx.translate(bLeftPx, bTopPx + sh);
+      octx.scale(1, -1);
+      octx.drawImage(cachedImg, 0, Math.max(0, sh - srcH), sw, srcH, 0, -bBottomPx, sw, bBottomPx);
+      octx.restore();
+    }
+    // Left & Right mirrored strips
+    if (bLeftPx > 0) {
+      const srcW = Math.min(sw, bLeftPx);
+      octx.save();
+      octx.translate(bLeftPx, bTopPx);
+      octx.scale(-1, 1);
+      octx.drawImage(cachedImg, 0, 0, srcW, sh, 0, 0, bLeftPx, sh);
+      octx.restore();
+    }
+    if (bRightPx > 0) {
+      const srcW = Math.min(sw, bRightPx);
+      octx.save();
+      octx.translate(bLeftPx + sw, bTopPx);
+      octx.scale(-1, 1);
+      octx.drawImage(cachedImg, Math.max(0, sw - srcW), 0, srcW, sh, -bRightPx, 0, bRightPx, sh);
+      octx.restore();
+    }
+    // 4 Corner squares (flipped X & Y)
+    if (bLeftPx > 0 && bTopPx > 0) {
+      octx.save(); octx.translate(bLeftPx, bTopPx); octx.scale(-1, -1);
+      octx.drawImage(cachedImg, 0, 0, Math.min(sw, bLeftPx), Math.min(sh, bTopPx), 0, 0, bLeftPx, bTopPx);
+      octx.restore();
+    }
+    if (bRightPx > 0 && bTopPx > 0) {
+      const swC = Math.min(sw, bRightPx), shC = Math.min(sh, bTopPx);
+      octx.save(); octx.translate(bLeftPx + sw, bTopPx); octx.scale(-1, -1);
+      octx.drawImage(cachedImg, Math.max(0, sw - swC), 0, swC, shC, -bRightPx, 0, bRightPx, bTopPx);
+      octx.restore();
+    }
+    if (bLeftPx > 0 && bBottomPx > 0) {
+      const swC = Math.min(sw, bLeftPx), shC = Math.min(sh, bBottomPx);
+      octx.save(); octx.translate(bLeftPx, bTopPx + sh); octx.scale(-1, -1);
+      octx.drawImage(cachedImg, 0, Math.max(0, sh - shC), swC, shC, 0, -bBottomPx, bLeftPx, bBottomPx);
+      octx.restore();
+    }
+    if (bRightPx > 0 && bBottomPx > 0) {
+      const swC = Math.min(sw, bRightPx), shC = Math.min(sh, bBottomPx);
+      octx.save(); octx.translate(bLeftPx + sw, bTopPx + sh); octx.scale(-1, -1);
+      octx.drawImage(cachedImg, Math.max(0, sw - swC), Math.max(0, sh - shC), swC, shC, -bRightPx, -bBottomPx, bRightPx, bBottomPx);
+      octx.restore();
+    }
+  }
+
+  State._autoBleedCache[cacheKey] = out;
+  return out;
+};
+
 /**
  * Draws a single imposed artwork cell or synthetic placeholder.
  * When called from the main grid loop, the canvas context is already translated to the slot center
@@ -5991,7 +6103,14 @@ function drawImposedPage(ctx, x, y, w, h, pageNum, bleed, mmToPx, cellIndex = 0,
       ctx.beginPath();
       ctx.rect(x - bLeft, y - bTop, w + bLeft + bRight, h + bTop + bBottom);
       ctx.clip();
-      if (isRotated) {
+      const isAlphaShape = (State.cutContourEnabled && State.contourMode !== 'box');
+      const bleedCanvas = (State.autoBleed && typeof window.buildAutoBleedCanvas === 'function')
+        ? window.buildAutoBleedCanvas(cachedImg, bleed, w / Math.max(0.01, mmToPx), h / Math.max(0.01, mmToPx), isAlphaShape, pageNum)
+        : null;
+      if (bleedCanvas) {
+        ctx.drawImage(bleedCanvas, x - bLeft, y - bTop, w + bLeft + bRight, h + bTop + bBottom);
+        ctx.drawImage(cachedImg, offsetX, offsetY, drawW, drawH);
+      } else if (isRotated) {
         ctx.translate(x + w / 2, y + h / 2);
         ctx.rotate(Math.PI / 2);
         const bScale = Math.min((slotW + bTop + bBottom) / pageNativeWidth, (slotH + bLeft + bRight) / pageNativeHeight);
@@ -10471,11 +10590,27 @@ function setupEventListeners() {
   if (UI.btnDemoSticker) {
     UI.btnDemoSticker.addEventListener('click', loadDemoSticker);
   }
+  const chkAutoBleed = document.getElementById('checkAutoBleed');
+  if (chkAutoBleed) {
+    chkAutoBleed.addEventListener('change', (e) => {
+      State.autoBleed = e.target.checked;
+      if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+    });
+  }
+
   if (UI.inputCutOffset) {
     UI.inputCutOffset.addEventListener('input', (e) => {
       const val = parseFloat(e.target.value);
       State.cutOffsetMm = !isNaN(val) ? val : 2;
       if (UI.cutOffsetLabel) UI.cutOffsetLabel.textContent = `${State.cutOffsetMm >= 0 ? '+' : ''}${State.cutOffsetMm.toFixed(1)} mm`;
+      document.querySelectorAll('.quick-cut-offset').forEach(b => {
+        const bVal = parseFloat(b.getAttribute('data-val'));
+        if (!isNaN(val) && bVal === val) {
+          b.className = 'quick-cut-offset h-[28px] text-[10px] rounded-[6px] bg-[#2f7cf6] text-white font-semibold cursor-pointer';
+        } else {
+          b.className = 'quick-cut-offset h-[28px] text-[10px] rounded-[6px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] cursor-pointer';
+        }
+      });
       invalidateAndReextractContour();
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
     });
@@ -12268,6 +12403,33 @@ window.downloadImpositionPDF = async function() {
 
       const assetObj = await getEmbeddedAssetForPage(slot.page);
       if (assetObj) {
+        if (State.autoBleed && State.bleedArtwork && (Number(State.bleedMm) || 0) > 0 && typeof window.buildAutoBleedCanvas === 'function') {
+          const cachedImg = (typeof touchBitmapCacheLru === 'function') ? touchBitmapCacheLru(slot.page) : State.pageRenderCache[slot.page];
+          if (cachedImg) {
+            const bMm = Number(State.bleedMm) || 0;
+            const bObj = {
+              top: State.bleedAsymmetric ? (Number(State.bleedTop) || 0) : bMm,
+              right: State.bleedAsymmetric ? (Number(State.bleedRight) || 0) : bMm,
+              bottom: State.bleedAsymmetric ? (Number(State.bleedBottom) || 0) : bMm,
+              left: State.bleedAsymmetric ? (Number(State.bleedLeft) || 0) : bMm
+            };
+            const isAlphaShape = (State.cutContourEnabled && State.contourMode !== 'box');
+            const bleedCanvas = window.buildAutoBleedCanvas(cachedImg, bObj, slot.width, slot.height, isAlphaShape, slot.page);
+            if (bleedCanvas) {
+              const bKey = `bleed_${slot.page}_${bObj.top}_${bObj.right}_${bObj.bottom}_${bObj.left}_${isAlphaShape}`;
+              let bleedPng = embeddedImagesCache.get(bKey);
+              if (!bleedPng) {
+                const dataUrl = bleedCanvas.toDataURL('image/png');
+                const bBytes = Uint8Array.from(atob(dataUrl.split(',')[1]), c => c.charCodeAt(0));
+                bleedPng = await outPdf.embedPng(bBytes);
+                embeddedImagesCache.set(bKey, bleedPng);
+              }
+              const bLPt = bObj.left * ptPerMm, bRPt = bObj.right * ptPerMm;
+              const bTPt = bObj.top * ptPerMm, bBPt = bObj.bottom * ptPerMm;
+              drawAssetRotated(targetPage, { kind: 'image', asset: bleedPng }, slotX_pt - bLPt, slotY_pt - bBPt, slotW_pt + bLPt + bRPt, slotH_pt + bTPt + bBPt, rot);
+            }
+          }
+        }
         drawAssetRotated(targetPage, assetObj, slotX_pt, slotY_pt, slotW_pt, slotH_pt, rot);
       } else {
         targetPage.drawRectangle({
