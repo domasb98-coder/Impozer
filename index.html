@@ -1454,15 +1454,33 @@
                 </div>
               </div>
 
-              <div class="grid grid-cols-2 gap-1.5 pt-0.5 text-[11px]">
+              <div>
+                <label id="lblSpotColorName" class="pp-field-label">Spot Color Name:</label>
+                <select id="selectSpotColorName" class="w-full h-[28px] bg-[#1e1f22] rounded-[6px] px-2.5 text-[11px] font-mono text-[#e4e4e7] cursor-pointer">
+                  <option value="CutContour">CutContour</option>
+                  <option value="PerfCutContour">PerfCutContour</option>
+                  <option value="KissCut">KissCut</option>
+                </select>
+              </div>
+
+              <div class="grid grid-cols-2 gap-1.5 pt-0.5 text-[11px] items-center">
                 <label class="flex items-center gap-1.5 cursor-pointer">
                   <input type="checkbox" id="checkPlotterMarks" checked class="rounded-[4px]">
                   <span class="text-[#9ca3af] truncate">Ploterio taikiniai</span>
                 </label>
-                <label class="flex items-center gap-1.5 cursor-pointer">
-                  <input type="checkbox" id="checkExportBothSheets" checked class="rounded-[4px]">
-                  <span class="text-[#9ca3af] truncate">Duplikatas PDF (1+2)</span>
-                </label>
+                <select id="selectPlotterMarkStyle" class="w-full h-[26px] bg-[#1e1f22] rounded-[5px] px-1.5 text-[10px] text-[#e4e4e7] cursor-pointer">
+                  <option value="dots">Dots (Summa OPOS)</option>
+                  <option value="corner_l">Corner L-Marks (Graphtec)</option>
+                </select>
+              </div>
+
+              <div>
+                <label id="lblCutExportMode" class="pp-field-label">Eksporto režimas:</label>
+                <select id="selectCutExportMode" class="w-full h-[28px] bg-[#1e1f22] rounded-[6px] px-2 text-[11px] text-[#e4e4e7] cursor-pointer">
+                  <option value="2page">2-Page PDF (1=Print, 2=Cut)</option>
+                  <option value="combined">Combined 1-Page PDF (Print + CutContour overlay)</option>
+                  <option value="separate">2 Separate PDFs (Print + Cut)</option>
+                </select>
               </div>
 
               <span class="hidden bg-zinc-950/70"></span>
@@ -1830,6 +1848,9 @@ const State = window.State = {
   cutOffsetMm: 2,
   cutCornerRadius: 0,
   plotterMarks: true,
+  plotterMarkStyle: 'dots',
+  cutSpotColorName: 'CutContour',
+  cutExportMode: '2page',
   exportBothSheets: true,
   viewCutSheet: false,
 
@@ -2899,8 +2920,10 @@ function applyUiTranslations(lang) {
   if (cornerRadLbl) cornerRadLbl.textContent = isEn ? 'Corner Radius:' : 'Spindulys:';
   const plotterMarksSpan = document.querySelector('#checkPlotterMarks')?.nextElementSibling;
   if (plotterMarksSpan) plotterMarksSpan.textContent = isEn ? 'Plotter Marks' : 'Ploterio taikiniai';
-  const exportBothSpan = document.querySelector('#checkExportBothSheets')?.nextElementSibling;
-  if (exportBothSpan) exportBothSpan.textContent = isEn ? '2-Page PDF' : '2 psl. PDF';
+  const lblSpot = document.getElementById('lblSpotColorName');
+  if (lblSpot) lblSpot.textContent = isEn ? 'Spot Color Name:' : 'Spot spalva (RIP):';
+  const lblExportMode = document.getElementById('lblCutExportMode');
+  if (lblExportMode) lblExportMode.textContent = isEn ? 'Cut Export Mode:' : 'Eksporto režimas:';
   const plotterNote = document.querySelector('#cutContourSection .bg-zinc-950\\/70');
   if (plotterNote) {
     plotterNote.innerHTML = isEn
@@ -4995,10 +5018,31 @@ function drawSlugLine(ctx, sx, sy, sw, sh, mmToPx) {
 }
 
 function drawPlotterRegistrationMarks(ctx, sx, sy, sw, sh, mmToPx) {
+  const margin = 8 * mmToPx;
+  if (State.plotterMarkStyle === 'corner_l') {
+    const arm = 5 * mmToPx;
+    ctx.save();
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = Math.max(1, 0.35 * mmToPx);
+    const corners = [
+      { x: sx + margin, y: sy + margin, dx: 1, dy: 1 },
+      { x: sx + sw - margin, y: sy + margin, dx: -1, dy: 1 },
+      { x: sx + margin, y: sy + sh - margin, dx: 1, dy: -1 },
+      { x: sx + sw - margin, y: sy + sh - margin, dx: -1, dy: -1 }
+    ];
+    corners.forEach(c => {
+      ctx.beginPath();
+      ctx.moveTo(c.x + c.dx * arm, c.y);
+      ctx.lineTo(c.x, c.y);
+      ctx.lineTo(c.x, c.y + c.dy * arm);
+      ctx.stroke();
+    });
+    ctx.restore();
+    return;
+  }
+
   const dotDiaMm = 5.0; // Standard 5mm diameter optical black dots
   const dotRad = (dotDiaMm / 2) * mmToPx;
-  const margin = 10 * mmToPx;
-  
   const targets = [
     { x: sx + margin, y: sy + margin, type: 'origin' },
     { x: sx + sw - margin, y: sy + margin, type: 'corner' },
@@ -10441,7 +10485,12 @@ function setupEventListeners() {
     });
   });
   if (UI.checkPlotterMarks) UI.checkPlotterMarks.addEventListener('change', (e) => { State.plotterMarks = e.target.checked; if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas(); });
-  if (UI.checkExportBothSheets) UI.checkExportBothSheets.addEventListener('change', (e) => { State.exportBothSheets = e.target.checked; });
+  const selPlotterStyle = document.getElementById('selectPlotterMarkStyle');
+  if (selPlotterStyle) selPlotterStyle.addEventListener('change', (e) => { State.plotterMarkStyle = e.target.value; if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas(); });
+  const selSpotColor = document.getElementById('selectSpotColorName');
+  if (selSpotColor) selSpotColor.addEventListener('change', (e) => { State.cutSpotColorName = e.target.value || 'CutContour'; });
+  const selCutExportMode = document.getElementById('selectCutExportMode');
+  if (selCutExportMode) selCutExportMode.addEventListener('change', (e) => { State.cutExportMode = e.target.value || '2page'; });
 
   if (UI.btnToggleCutView) {
     UI.btnToggleCutView.addEventListener('click', () => {
@@ -11931,11 +11980,11 @@ window.downloadImpositionPDF = async function() {
   const maxSlotSheet = allActiveSlots.reduce((m, s) => Math.max(m, (Number(s.sheetIndex) || 0) + 1), 1);
   const totalSheets = Math.max(Number(State.totalSheets) || 1, maxSlotSheet);
 
-  const chkBoth = document.getElementById('checkExportBothSheets');
-  const exportCut = Boolean(
-    (State.cutContourEnabled || State.exportCutSheet) &&
-    (chkBoth ? chkBoth.checked : State.exportBothSheets)
-  );
+  const selCutModeEl = document.getElementById('selectCutExportMode');
+  const cutExportMode = selCutModeEl ? selCutModeEl.value : (State.cutExportMode || '2page');
+  const selSpotEl = document.getElementById('selectSpotColorName');
+  const spotColorName = (selSpotEl ? selSpotEl.value : State.cutSpotColorName) || 'CutContour';
+  const exportCut = Boolean(State.cutContourEnabled || State.exportCutSheet);
   const drawPlotterDots = Boolean(State.plotterMarks || exportCut);
 
   const saveBtn = document.getElementById('btnSavePdf');
@@ -11944,6 +11993,7 @@ window.downloadImpositionPDF = async function() {
   const prevStatusText = statusEl ? statusEl.textContent : null;
 
   const outPdf = await PDFDocument.create();
+  const cutPdf = (exportCut && cutExportMode === 'separate') ? await PDFDocument.create() : null;
   const parsedPdfDocsByFileId = new Map();
   const embeddedPagesCache = new Map();
   const embeddedImagesCache = new Map();
@@ -12038,9 +12088,61 @@ window.downloadImpositionPDF = async function() {
     return null;
   }
 
+  function registerSpotColorOnPage(pdfDoc, page, spotName) {
+    try {
+      const { PDFName, PDFDict } = PDFLib;
+      const ctx = pdfDoc.context;
+      const fnDict = ctx.obj({
+        FunctionType: 2,
+        Domain: [0, 1],
+        C0: [0, 0, 0, 0],
+        C1: [0, 1, 0, 0],
+        N: 1
+      });
+      const fnRef = ctx.register(fnDict);
+      const sepArray = ctx.obj([
+        PDFName.of('Separation'),
+        PDFName.of(spotName || 'CutContour'),
+        PDFName.of('DeviceCMYK'),
+        fnRef
+      ]);
+      const sepRef = ctx.register(sepArray);
+      let res = page.node.Resources();
+      if (!res) {
+        res = ctx.obj({});
+        page.node.set(PDFName.of('Resources'), res);
+      }
+      let csDict = res.lookup(PDFName.of('ColorSpace'), PDFDict);
+      if (!csDict) {
+        csDict = ctx.obj({});
+        res.set(PDFName.of('ColorSpace'), csDict);
+      }
+      csDict.set(PDFName.of('CSCut'), sepRef);
+      return true;
+    } catch (e) {
+      console.warn('Spot color registration fallback to CMYK magenta:', e);
+      return false;
+    }
+  }
+
   function drawOpticalMarks(targetPage) {
     if (!drawPlotterDots) return;
     const m = 8 * ptPerMm;
+    const markStyle = (document.getElementById('selectPlotterMarkStyle')?.value) || State.plotterMarkStyle || 'dots';
+    if (markStyle === 'corner_l') {
+      const arm = 5 * ptPerMm;
+      const corners = [
+        { x: m, y: m, dx: 1, dy: 1 },
+        { x: sheetW_pt - m, y: m, dx: -1, dy: 1 },
+        { x: m, y: sheetH_pt - m, dx: 1, dy: -1 },
+        { x: sheetW_pt - m, y: sheetH_pt - m, dx: -1, dy: -1 }
+      ];
+      corners.forEach(c => {
+        targetPage.drawLine({ start: { x: c.x + c.dx * arm, y: c.y }, end: { x: c.x, y: c.y }, thickness: 1, color: rgb(0, 0, 0) });
+        targetPage.drawLine({ start: { x: c.x, y: c.y }, end: { x: c.x, y: c.y + c.dy * arm }, thickness: 1, color: rgb(0, 0, 0) });
+      });
+      return;
+    }
     const r = 2 * ptPerMm;
     const dots = [
       { x: m, y: m },
@@ -12132,30 +12234,24 @@ window.downloadImpositionPDF = async function() {
       const frontSlots = allActiveSlots.filter(s => (Number(s.sheetIndex) || 0) === sheetIdx && (s.side || 'front') === 'front');
       const backSlots = allActiveSlots.filter(s => (Number(s.sheetIndex) || 0) === sheetIdx && s.side === 'back');
 
-      if (frontSlots.length > 0) {
-        const frontPage = outPdf.addPage([sheetW_pt, sheetH_pt]);
-        await renderSideToPdfPage(frontPage, frontSlots);
-        exportedPagesCount++;
-      }
+      const drawCutSlotsOnPage = (targetDoc, targetCutPage, slotsList) => {
+        const hasSpot = registerSpotColorOnPage(targetDoc, targetCutPage, spotColorName);
+        const setSpotOrRgb = () => (hasSpot && PDFLib.PDFOperator && PDFLib.PDFOperatorNames && PDFLib.PDFName && PDFLib.PDFNumber)
+          ? [
+              PDFLib.PDFOperator.of(PDFLib.PDFOperatorNames.StrokingColorSpace, [PDFLib.PDFName.of('CSCut')]),
+              PDFLib.PDFOperator.of(PDFLib.PDFOperatorNames.StrokingColor, [PDFLib.PDFNumber.of(1)])
+            ]
+          : [PDFLib.setStrokingColor(rgb(1, 0, 1))];
 
-      if (backSlots.length > 0) {
-        const backPage = outPdf.addPage([sheetW_pt, sheetH_pt]);
-        await renderSideToPdfPage(backPage, backSlots);
-        exportedPagesCount++;
-      }
-
-      if (exportCut && frontSlots.length > 0) {
-        const cutPage = outPdf.addPage([sheetW_pt, sheetH_pt]);
-        drawOpticalMarks(cutPage);
         if (State.contourMode !== 'box' && (!State.cachedContourPoints || State.cachedContourPoints.length < 3)) {
-          const firstSlotPage = frontSlots[0]?.page || 1;
+          const firstSlotPage = slotsList[0]?.page || 1;
           const cachedImg = (typeof touchBitmapCacheLru === 'function') ? touchBitmapCacheLru(firstSlotPage) : State.pageRenderCache[firstSlotPage];
           if (cachedImg && typeof window.updateCachedAlphaContour === 'function') {
             window.updateCachedAlphaContour(cachedImg, firstSlotPage);
           }
         }
         const alphaPts = State.cachedContourPoints;
-        frontSlots.forEach(slot => {
+        slotsList.forEach(slot => {
           const slotX_pt = slot.x * ptPerMm;
           const slotY_pt = (sheetH - slot.y - slot.height) * ptPerMm;
           const slotW_pt = slot.width * ptPerMm;
@@ -12191,7 +12287,7 @@ window.downloadImpositionPDF = async function() {
                 const lastPt = toPdfPt(segs[segs.length - 1].x, segs[segs.length - 1].y);
                 const ops = [
                   PDFLib.pushGraphicsState(),
-                  PDFLib.setStrokingColor(rgb(1, 0, 1)),
+                  ...setSpotOrRgb(),
                   PDFLib.setLineWidth(0.25),
                   PDFLib.moveTo(lastPt.x, lastPt.y)
                 ];
@@ -12203,32 +12299,57 @@ window.downloadImpositionPDF = async function() {
                   ops.push(PDFLib.appendBezierCurve(cp1.x, cp1.y, cp2.x, cp2.y, end.x, end.y));
                 }
                 ops.push(PDFLib.closePath(), PDFLib.stroke(), PDFLib.popGraphicsState());
-                cutPage.pushOperators(...ops);
+                targetCutPage.pushOperators(...ops);
               } else {
-                for (let i = 0; i < pathPts.length; i++) {
-                  const p1 = toPdfPt(pathPts[i].x, pathPts[i].y);
-                  const p2 = toPdfPt(pathPts[(i + 1) % pathPts.length].x, pathPts[(i + 1) % pathPts.length].y);
-                  cutPage.drawLine({
-                    start: p1,
-                    end: p2,
-                    thickness: 0.25,
-                    color: rgb(1, 0, 1)
-                  });
-                }
+                const ops = [PDFLib.pushGraphicsState(), ...setSpotOrRgb(), PDFLib.setLineWidth(0.25)];
+                pathPts.forEach((pt, idx) => {
+                  const p = toPdfPt(pt.x, pt.y);
+                  ops.push(idx === 0 ? PDFLib.moveTo(p.x, p.y) : PDFLib.lineTo(p.x, p.y));
+                });
+                ops.push(PDFLib.closePath(), PDFLib.stroke(), PDFLib.popGraphicsState());
+                targetCutPage.pushOperators(...ops);
               }
             }
           } else {
-            cutPage.drawRectangle({
-              x: slotX_pt,
-              y: slotY_pt,
-              width: slotW_pt,
-              height: slotH_pt,
-              borderColor: rgb(1, 0, 1),
-              borderWidth: 0.25
-            });
+            const ops = [
+              PDFLib.pushGraphicsState(),
+              ...setSpotOrRgb(),
+              PDFLib.setLineWidth(0.25),
+              PDFLib.moveTo(slotX_pt, slotY_pt),
+              PDFLib.lineTo(slotX_pt + slotW_pt, slotY_pt),
+              PDFLib.lineTo(slotX_pt + slotW_pt, slotY_pt + slotH_pt),
+              PDFLib.lineTo(slotX_pt, slotY_pt + slotH_pt),
+              PDFLib.closePath(),
+              PDFLib.stroke(),
+              PDFLib.popGraphicsState()
+            ];
+            targetCutPage.pushOperators(...ops);
           }
         });
+      };
+
+      let frontPageRef = null;
+      if (frontSlots.length > 0) {
+        frontPageRef = outPdf.addPage([sheetW_pt, sheetH_pt]);
+        await renderSideToPdfPage(frontPageRef, frontSlots);
+        if (exportCut && cutExportMode === 'combined') {
+          drawCutSlotsOnPage(outPdf, frontPageRef, frontSlots);
+        }
         exportedPagesCount++;
+      }
+
+      if (backSlots.length > 0) {
+        const backPage = outPdf.addPage([sheetW_pt, sheetH_pt]);
+        await renderSideToPdfPage(backPage, backSlots);
+        exportedPagesCount++;
+      }
+
+      if (exportCut && frontSlots.length > 0 && cutExportMode !== 'combined') {
+        const targetCutDoc = (cutExportMode === 'separate' && cutPdf) ? cutPdf : outPdf;
+        const cutPage = targetCutDoc.addPage([sheetW_pt, sheetH_pt]);
+        drawOpticalMarks(cutPage);
+        drawCutSlotsOnPage(targetCutDoc, cutPage, frontSlots);
+        if (targetCutDoc === outPdf) exportedPagesCount++;
       }
 
       // Yield periodically so browser UI stays responsive on 300+ page batch exports
@@ -12238,19 +12359,31 @@ window.downloadImpositionPDF = async function() {
     }
 
     const pdfBytes = await outPdf.save();
-    const filename = `Impozicija_${totalSheets}Lankai_${exportedPagesCount}Psl_${sheetW}x${sheetH}mm.pdf`;
+    const filename = (cutPdf && cutExportMode === 'separate')
+      ? `Impozicija_Print_${totalSheets}Lankai_${exportedPagesCount}Psl_${sheetW}x${sheetH}mm.pdf`
+      : `Impozicija_${totalSheets}Lankai_${exportedPagesCount}Psl_${sheetW}x${sheetH}mm.pdf`;
     const blob = new Blob([pdfBytes], { type: 'application/pdf' });
 
-    if (typeof window.triggerRealDownload === 'function') {
-      window.triggerRealDownload(blob, filename, 'application/pdf');
-    } else {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 500);
+    const triggerBlobDl = (dlBlob, dlName) => {
+      if (typeof window.triggerRealDownload === 'function') {
+        window.triggerRealDownload(dlBlob, dlName, 'application/pdf');
+      } else {
+        const url = URL.createObjectURL(dlBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = dlName;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 500);
+      }
+    };
+
+    triggerBlobDl(blob, filename);
+    if (cutPdf && cutExportMode === 'separate' && cutPdf.getPageCount() > 0) {
+      const cutBytes = await cutPdf.save();
+      const cutBlob = new Blob([cutBytes], { type: 'application/pdf' });
+      const cutName = `Impozicija_Cut_${totalSheets}Lankai_${cutPdf.getPageCount()}Psl_${sheetW}x${sheetH}mm.pdf`;
+      setTimeout(() => triggerBlobDl(cutBlob, cutName), 150);
     }
 
     if (typeof showToast === 'function') {
