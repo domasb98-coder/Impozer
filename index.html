@@ -1442,6 +1442,11 @@
                   </div>
                 </div>
 
+                <label class="flex items-center gap-1.5 cursor-pointer text-[11px] pt-1">
+                  <input type="checkbox" id="checkLockCutToImage" class="rounded-[4px]">
+                  <span id="lblLockCutToImage" class="text-[#e4e4e7]">Pririšti kontūrą prie vaizdo (keisti su dydžiu)</span>
+                </label>
+
                 <div id="cutCornerRadiusContainer" class="hidden">
                   <div class="flex items-center justify-between mb-1">
                     <span class="pp-field-label mb-0">Spindulys:</span>
@@ -1859,6 +1864,8 @@ const State = window.State = {
   plotterMarkStyle: 'dots',
   cutSpotColorName: 'CutContour',
   cutExportMode: '2page',
+  lockCutToImage: false,
+  lockedCutContour: null,
   exportBothSheets: true,
   viewCutSheet: false,
 
@@ -2933,6 +2940,8 @@ function applyUiTranslations(lang) {
   if (plotterMarksSpan) plotterMarksSpan.textContent = isEn ? 'Plotter Marks' : 'Ploterio taikiniai';
   const lblSpot = document.getElementById('lblSpotColorName');
   if (lblSpot) lblSpot.textContent = isEn ? 'Spot Color Name:' : 'Spot spalva (RIP):';
+  const lblLockCut = document.getElementById('lblLockCutToImage');
+  if (lblLockCut) lblLockCut.textContent = isEn ? 'Lock Cut to Image (Scale with size)' : 'Pririšti kontūrą prie vaizdo (keisti su dydžiu)';
   const lblExportMode = document.getElementById('lblCutExportMode');
   if (lblExportMode) lblExportMode.textContent = isEn ? 'Cut Export Mode:' : 'Eksporto režimas:';
   const plotterNote = document.querySelector('#cutContourSection .bg-zinc-950\\/70');
@@ -6676,14 +6685,15 @@ function renderImpositionCanvas() {
         ctx.strokeRect(trimXPx, trimYPx, trimWPx, trimHPx);
         ctx.setLineDash([]);
 
+        const isLockedCut = Boolean(State.lockCutToImage && State.lockedCutContour);
         const selectVal = (typeof UI !== 'undefined' && UI.selectContourMode) ? UI.selectContourMode.value : State.contourMode;
-        const isShapeContour = (selectVal === 'shape' || State.contourMode !== 'box');
+        const isShapeContour = isLockedCut || (selectVal === 'shape' || State.contourMode !== 'box');
         const cachedImg = (typeof touchBitmapCacheLru === 'function') ? touchBitmapCacheLru(pageNum) : State.pageRenderCache[pageNum];
-        if (isShapeContour && cachedImg && typeof window.updateCachedAlphaContour === 'function') {
+        if (!isLockedCut && isShapeContour && cachedImg && typeof window.updateCachedAlphaContour === 'function') {
           window.updateCachedAlphaContour(cachedImg, pageNum);
         }
 
-        const activePts = stateRef.cachedContourPoints || [];
+        const activePts = isLockedCut ? State.lockedCutContour : (stateRef.cachedContourPoints || []);
         if (idx === 0) {
           console.log('[Contour ACTIVE]', {
             selectVal,
@@ -10558,6 +10568,7 @@ function setupEventListeners() {
     });
   }
   const invalidateAndReextractContour = () => {
+    if (State.lockCutToImage && State.lockedCutContour) return;
     State.cachedContourPoints = null;
     if (window.state) {
       state.cachedContourPoints = null;
@@ -10598,22 +10609,116 @@ function setupEventListeners() {
     });
   }
 
+  const syncCutOffsetPresetHighlight = (val) => {
+    document.querySelectorAll('.quick-cut-offset').forEach(b => {
+      const bVal = parseFloat(b.getAttribute('data-val'));
+      if (!isNaN(val) && !isNaN(bVal) && Math.abs(bVal - val) < 0.001) {
+        b.className = 'quick-cut-offset h-[28px] text-[10px] rounded-[6px] bg-[#2f7cf6] text-white font-semibold cursor-pointer';
+      } else {
+        b.className = 'quick-cut-offset h-[28px] text-[10px] rounded-[6px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] cursor-pointer';
+      }
+    });
+  };
+
+  window.bakeLockedCutContour = function() {
+    if (State.contourMode !== 'box') {
+      if (!State.cachedContourPoints || State.cachedContourPoints.length < 3) {
+        const firstSlot = (typeof window.getActiveSheetSlots === 'function' ? window.getActiveSheetSlots()[0] : null);
+        const pNum = firstSlot?.page || 1;
+        const cachedImg = (typeof touchBitmapCacheLru === 'function') ? touchBitmapCacheLru(pNum) : State.pageRenderCache[pNum];
+        if (cachedImg && typeof window.updateCachedAlphaContour === 'function') {
+          window.updateCachedAlphaContour(cachedImg, pNum);
+        }
+      }
+      State.lockedCutContour = State.cachedContourPoints || null;
+      return State.lockedCutContour;
+    }
+    const wMm = Math.max(1, Number(State.sourcePageWidth) || 100);
+    const hMm = Math.max(1, Number(State.sourcePageHeight) || 100);
+    const offMm = Number(State.cutOffsetMm) || 0;
+    const rx = -offMm / wMm;
+    const ry = -offMm / hMm;
+    const rw = Math.max(0.05, (wMm + offMm * 2) / wMm);
+    const rh = Math.max(0.05, (hMm + offMm * 2) / hMm);
+    const rawR = Math.max(0, parseFloat(State.cutCornerRadius ?? document.getElementById('cutCornerRadius')?.value) || 0);
+    const rMm = Math.min(rawR, (wMm + offMm * 2) / 2, (hMm + offMm * 2) / 2);
+    const rX = rMm / wMm;
+    const rY = rMm / hMm;
+    let pts;
+    if (rMm > 0) {
+      const kX = 0.5522847498 * rX;
+      const kY = 0.5522847498 * rY;
+      pts = [
+        { x: rx + rX, y: ry },
+        { x: rx + rw - rX, y: ry },
+        { x: rx + rw, y: ry + rY },
+        { x: rx + rw, y: ry + rh - rY },
+        { x: rx + rw - rX, y: ry + rh },
+        { x: rx + rX, y: ry + rh },
+        { x: rx, y: ry + rh - rY },
+        { x: rx, y: ry + rY }
+      ];
+      pts.bezierSegments = [
+        { cp1x: rx + rX, cp1y: ry, cp2x: rx + rw - rX, cp2y: ry, x: rx + rw - rX, y: ry },
+        { cp1x: rx + rw - rX + kX, cp1y: ry, cp2x: rx + rw, cp2y: ry + rY - kY, x: rx + rw, y: ry + rY },
+        { cp1x: rx + rw, cp1y: ry + rY, cp2x: rx + rw, cp2y: ry + rh - rY, x: rx + rw, y: ry + rh - rY },
+        { cp1x: rx + rw, cp1y: ry + rh - rY + kY, cp2x: rx + rw - rX + kX, cp2y: ry + rh, x: rx + rw - rX, y: ry + rh },
+        { cp1x: rx + rw - rX, cp1y: ry + rh, cp2x: rx + rX, cp2y: ry + rh, x: rx + rX, y: ry + rh },
+        { cp1x: rx + rX - kX, cp1y: ry + rh, cp2x: rx, cp2y: ry + rh - rY + kY, x: rx, y: ry + rh - rY },
+        { cp1x: rx, cp1y: ry + rh - rY, cp2x: rx, cp2y: ry + rY, x: rx, y: ry + rY },
+        { cp1x: rx, cp1y: ry + rY - kY, cp2x: rx + rX - kX, cp2y: ry, x: rx + rX, y: ry }
+      ];
+    } else {
+      pts = [
+        { x: rx, y: ry },
+        { x: rx + rw, y: ry },
+        { x: rx + rw, y: ry + rh },
+        { x: rx, y: ry + rh }
+      ];
+    }
+    State.lockedCutContour = pts;
+    return pts;
+  };
+
+  const syncCutLockControlsUI = () => {
+    const locked = Boolean(State.lockCutToImage);
+    const els = [UI.selectContourMode, UI.inputCutOffset, document.getElementById('cutCornerRadius')];
+    els.forEach(el => { if (el) el.disabled = locked; });
+    document.querySelectorAll('.quick-cut-offset, .btn-radius-preset').forEach(b => {
+      b.disabled = locked;
+      b.style.opacity = locked ? '0.45' : '';
+      b.style.pointerEvents = locked ? 'none' : '';
+    });
+    if (UI.selectContourMode) UI.selectContourMode.style.opacity = locked ? '0.45' : '';
+    if (UI.inputCutOffset) UI.inputCutOffset.style.opacity = locked ? '0.45' : '';
+  };
+
+  const chkLockCut = document.getElementById('checkLockCutToImage');
+  if (chkLockCut) {
+    chkLockCut.addEventListener('change', (e) => {
+      State.lockCutToImage = e.target.checked;
+      if (State.lockCutToImage) {
+        window.bakeLockedCutContour();
+      } else {
+        State.lockedCutContour = null;
+        invalidateAndReextractContour();
+      }
+      syncCutLockControlsUI();
+      if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+    });
+  }
+
   if (UI.inputCutOffset) {
-    UI.inputCutOffset.addEventListener('input', (e) => {
+    const onCutOffsetChange = (e) => {
       const val = parseFloat(e.target.value);
       State.cutOffsetMm = !isNaN(val) ? val : 2;
       if (UI.cutOffsetLabel) UI.cutOffsetLabel.textContent = `${State.cutOffsetMm >= 0 ? '+' : ''}${State.cutOffsetMm.toFixed(1)} mm`;
-      document.querySelectorAll('.quick-cut-offset').forEach(b => {
-        const bVal = parseFloat(b.getAttribute('data-val'));
-        if (!isNaN(val) && bVal === val) {
-          b.className = 'quick-cut-offset h-[28px] text-[10px] rounded-[6px] bg-[#2f7cf6] text-white font-semibold cursor-pointer';
-        } else {
-          b.className = 'quick-cut-offset h-[28px] text-[10px] rounded-[6px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] cursor-pointer';
-        }
-      });
+      syncCutOffsetPresetHighlight(val);
       invalidateAndReextractContour();
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
-    });
+    };
+    UI.inputCutOffset.addEventListener('input', onCutOffsetChange);
+    UI.inputCutOffset.addEventListener('change', onCutOffsetChange);
   }
   document.querySelectorAll('.quick-cut-offset').forEach(btn => {
     btn.addEventListener('click', (e) => {
@@ -12469,21 +12574,22 @@ window.downloadImpositionPDF = async function() {
             ]
           : [PDFLib.setStrokingColor(rgb(1, 0, 1))];
 
-        if (State.contourMode !== 'box' && (!State.cachedContourPoints || State.cachedContourPoints.length < 3)) {
+        const isLockedCut = Boolean(State.lockCutToImage && State.lockedCutContour);
+        if (!isLockedCut && State.contourMode !== 'box' && (!State.cachedContourPoints || State.cachedContourPoints.length < 3)) {
           const firstSlotPage = slotsList[0]?.page || 1;
           const cachedImg = (typeof touchBitmapCacheLru === 'function') ? touchBitmapCacheLru(firstSlotPage) : State.pageRenderCache[firstSlotPage];
           if (cachedImg && typeof window.updateCachedAlphaContour === 'function') {
             window.updateCachedAlphaContour(cachedImg, firstSlotPage);
           }
         }
-        const alphaPts = State.cachedContourPoints;
+        const alphaPts = isLockedCut ? State.lockedCutContour : State.cachedContourPoints;
         slotsList.forEach(slot => {
           const slotX_pt = slot.x * ptPerMm;
           const slotY_pt = (sheetH - slot.y - slot.height) * ptPerMm;
           const slotW_pt = slot.width * ptPerMm;
           const slotH_pt = slot.height * ptPerMm;
 
-          if (alphaPts && alphaPts.length >= 3 && State.contourMode !== 'box') {
+          if (alphaPts && alphaPts.length >= 3 && (isLockedCut || State.contourMode !== 'box')) {
             const slotRot = (((Number(slot.rotation ?? State.globalRot ?? 0)) % 360) + 360) % 360;
             const isQuarter = (slotRot === 90 || slotRot === 270);
             const srcW = isQuarter ? slot.height : slot.width;

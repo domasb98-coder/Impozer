@@ -555,6 +555,40 @@ async function run() {
       `pages=${autoBleedCheck.pages ?? 0}, bleedW=${autoBleedCheck.bleedW ?? 0}`
     );
 
+    // 5d. Lock Cut to Image proportional scaling check
+    const lockCutCheck = await page.evaluate(async () => {
+      if (typeof loadDemoSticker === 'function') loadDemoSticker();
+      State.cutContourEnabled = true;
+      State.contourMode = 'box';
+      State.cutOffsetMm = 2;
+      State.cutCornerRadius = 0;
+      State.sourcePageWidth = 50;
+      State.sourcePageHeight = 50;
+      State.lockCutToImage = true;
+      const baked = window.bakeLockedCutContour();
+      // At 50x50 with +2mm offset, baked normalized width = (50 + 4) / 50 = 1.08
+      const normW = baked && baked.length >= 4 ? Math.abs(baked[1].x - baked[0].x) : 0;
+      // Resize Product Size to 100x100: locked contour must keep normW === 1.08 (108mm), NOT re-apply +2mm (104mm)
+      State.sourcePageWidth = 100;
+      State.sourcePageHeight = 100;
+      if (typeof recalculateImposition === 'function') recalculateImposition();
+      const lockedAfter = State.lockedCutContour;
+      const normWAfter = lockedAfter && lockedAfter.length >= 4 ? Math.abs(lockedAfter[1].x - lockedAfter[0].x) : 0;
+      State.lockCutToImage = false;
+      State.lockedCutContour = null;
+      State.cutContourEnabled = false;
+      return {
+        ok: Math.abs(normW - 1.08) < 0.001 && Math.abs(normWAfter - 1.08) < 0.001,
+        normW: +normW.toFixed(3),
+        normWAfter: +normWAfter.toFixed(3)
+      };
+    });
+    record(
+      'Lock Cut to Image Scaling',
+      lockCutCheck.ok,
+      `normW=${lockCutCheck.normW}, normWAfter=${lockCutCheck.normWAfter}`
+    );
+
     // 6. Console & page errors
     record(
       'Console & Runtime Errors',
