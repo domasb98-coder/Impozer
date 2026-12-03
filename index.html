@@ -5936,15 +5936,17 @@ function drawImposedPage(ctx, x, y, w, h, pageNum, bleed, mmToPx, cellIndex = 0,
       drawBleedBox(ctx, x, y, w, h, bleed, mmToPx, cellIndex % State.cols, Math.floor(cellIndex / State.cols));
     }
 
-    ctx.save();
-    if (isRotated) {
-      ctx.translate(x + w / 2, y + h / 2);
-      ctx.rotate(Math.PI / 2);
-      ctx.drawImage(cachedImg, -drawW / 2, -drawH / 2, drawW, drawH);
-    } else {
-      ctx.drawImage(cachedImg, offsetX, offsetY, drawW, drawH);
+    if (!(hasBleed && State.bleedArtwork)) {
+      ctx.save();
+      if (isRotated) {
+        ctx.translate(x + w / 2, y + h / 2);
+        ctx.rotate(Math.PI / 2);
+        ctx.drawImage(cachedImg, -drawW / 2, -drawH / 2, drawW, drawH);
+      } else {
+        ctx.drawImage(cachedImg, offsetX, offsetY, drawW, drawH);
+      }
+      ctx.restore();
     }
-    ctx.restore();
 
     // 3. ADAPTIVE TRIM OUTLINE:
     const trimBoxX = isRotated ? (x + (w - drawH) / 2) : offsetX;
@@ -11102,7 +11104,7 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
     const visited = new Uint8Array(total);
     const compQueue = new Int32Array(total);
     const compMask = new Uint8Array(total);
-    const rdpTol = Math.max(0.5, 0.22 * pxPerMm);
+    const rdpTol = Math.max(0.35, 0.13 * pxPerMm);
     const dedupTol = Math.max(0.15, 0.05 * pxPerMm);
     const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
