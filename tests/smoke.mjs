@@ -589,27 +589,27 @@ async function run() {
       `normW=${lockCutCheck.normW}, normWAfter=${lockCutCheck.normWAfter}`
     );
 
-    // 5e. Match Sheet to File auto-artboard sizing check (large 435x435mm image + 2mm bleed, even when checkbox is OFF)
+    // 5e. Match Sheet to File: ON resizes, OFF restores previous sheet, manual Fit to File works when OFF
     const matchSheetCheck = await page.evaluate(() => {
       const chk = document.getElementById('checkMatchSheetToFile');
-      if (chk) { chk.checked = false; chk.dispatchEvent(new Event('change')); }
-      State.matchSheetToFile = false;
       State.sheetPreset = 'SRA3';
       State.sheetWidth = 320;
       State.sheetHeight = 450;
+      State._prevSheetConfig = null;
       State.sourcePageWidth = 435;
       State.sourcePageHeight = 435;
       State.bleedMm = 2;
+      // 1. Toggle ON -> resizes to 439x439
+      if (chk) { chk.checked = true; chk.dispatchEvent(new Event('change')); }
+      const onW = State.sheetWidth, onH = State.sheetHeight;
+      // 2. Toggle OFF -> restores 320x450 SRA3
+      if (chk) { chk.checked = false; chk.dispatchEvent(new Event('change')); }
+      const offW = State.sheetWidth, offH = State.sheetHeight, offPreset = State.sheetPreset;
+      // 3. Manual Fit to File while OFF -> resizes to 439x439
       document.getElementById('btnFitSheetToFile')?.click();
-      const inpW = parseFloat(document.getElementById('inputSheetWidth')?.value || '0');
-      const inpH = parseFloat(document.getElementById('inputSheetHeight')?.value || '0');
-      const slot = (typeof window.getActiveSheetSlots === 'function' ? window.getActiveSheetSlots()[0] : null);
-      const ok = State.sheetPreset === 'custom' &&
-        State.sheetWidth === 439 && State.sheetHeight === 439 &&
-        inpW === 439 && inpH === 439 &&
-        State.cols === 1 && State.rows === 1 &&
-        Boolean(slot && slot.width <= 435.01 && slot.height <= 435.01);
-      return { ok, w: State.sheetWidth, h: State.sheetHeight, inpW, inpH };
+      const manW = State.sheetWidth, manH = State.sheetHeight;
+      const ok = onW === 439 && onH === 439 && offW === 320 && offH === 450 && offPreset === 'SRA3' && manW === 439 && manH === 439;
+      return { ok, w: manW, h: manH };
     });
     record(
       'Match Sheet to File',

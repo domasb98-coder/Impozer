@@ -1113,14 +1113,6 @@
               </button>
             </div>
 
-            <div class="flex items-center justify-between gap-2 pt-0.5">
-              <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-[#e4e4e7]">
-                <input type="checkbox" id="checkMatchSheetToFile" checked class="rounded-[4px]">
-                <span id="lblMatchSheetToFile" data-i18n="match_sheet_to_file">Lankas pagal failą</span>
-              </label>
-              <button id="btnFitSheetToFile" type="button" data-i18n="fit_to_file" class="h-[24px] px-2 bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] rounded-[5px] text-[10px] font-medium transition cursor-pointer whitespace-nowrap">Pagal failą</button>
-            </div>
-
             <div>
               <button id="btnAutoFitMax" type="button" class="w-full h-[28px] px-2 rounded-[6px] bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] font-medium text-[11px] transition flex items-center justify-center gap-1.5 cursor-pointer">
                 <svg class="pp-icon w-3.5 h-3.5 text-[#9ca3af]" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
@@ -1200,14 +1192,6 @@
               <button id="btnMatchGuttersToBleed" class="h-[24px] px-2 bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] rounded-[5px] text-[10px] font-medium transition cursor-pointer flex items-center gap-1" title="Nustatyti tarpus tarp gaminių lygius 2× užlaida">
                 <span>Tarpai = 2× Bleed</span>
               </button>
-            </div>
-
-            <div class="flex items-center justify-between gap-2 pt-0.5">
-              <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-[#e4e4e7]">
-                <input type="checkbox" id="checkMatchSheetToFile" checked class="rounded-[4px]">
-                <span id="lblMatchSheetToFile" data-i18n="match_sheet_to_file">Lankas pagal failą</span>
-              </label>
-              <button id="btnFitSheetToFile" type="button" data-i18n="fit_to_file" class="h-[24px] px-2 bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] rounded-[5px] text-[10px] font-medium transition cursor-pointer whitespace-nowrap">Pagal failą</button>
             </div>
 
             <div>
@@ -10152,6 +10136,16 @@ function setupEventListeners() {
       }
       return;
     }
+    if (!State._prevSheetConfig) {
+      State._prevSheetConfig = {
+        preset: State.sheetPreset || 'SRA3',
+        w: Number(State.sheetWidth) || 320,
+        h: Number(State.sheetHeight) || 450,
+        marginTop: Number(State.marginTop) || 5,
+        marginSide: Number(State.marginSide) || 5
+      };
+    }
+
     const bleedMm = Math.max(0, Number(State.bleedMm) || 0);
     const targetW = +(artW + 2 * bleedMm).toFixed(2);
     const targetH = +(artH + 2 * bleedMm).toFixed(2);
@@ -10202,8 +10196,37 @@ function setupEventListeners() {
     chkMatchSheet.addEventListener('change', (e) => {
       State.matchSheetToFile = e.target.checked;
       try { localStorage.setItem('impozitor_match_sheet_to_file', String(State.matchSheetToFile)); } catch {}
-      if (State.matchSheetToFile && (State.sourcePageWidth > 0 || (State.pdfPages && State.pdfPages.length > 0))) {
-        window.fitSheetToFile(true);
+      if (State.matchSheetToFile) {
+        if (State.sourcePageWidth > 0 || (State.pdfPages && State.pdfPages.length > 0)) {
+          window.fitSheetToFile(true);
+        }
+      } else {
+        const prev = State._prevSheetConfig || { preset: 'SRA3', w: 320, h: 450, marginTop: 5, marginSide: 5 };
+        State._prevSheetConfig = null;
+        State.sheetPreset = prev.preset;
+        State.sheetWidth = prev.w;
+        State.sheetHeight = prev.h;
+        State.marginTop = prev.marginTop;
+        State.marginBottom = prev.marginTop;
+        State.marginSide = prev.marginSide;
+        State.marginLeft = prev.marginSide;
+        State.marginRight = prev.marginSide;
+        if (window.state) {
+          state.sheetPreset = prev.preset;
+          state.sheetWidth = prev.w;
+          state.sheetHeight = prev.h;
+          if (state.sheet) { state.sheet.width = prev.w; state.sheet.height = prev.h; }
+        }
+        if (UI.selectSheetPreset) UI.selectSheetPreset.value = prev.preset;
+        if (UI.inputSheetWidth) UI.inputSheetWidth.value = prev.w;
+        if (UI.inputSheetHeight) UI.inputSheetHeight.value = prev.h;
+        if (UI.inputMarginTop) UI.inputMarginTop.value = prev.marginTop;
+        if (UI.inputMarginSide) UI.inputMarginSide.value = prev.marginSide;
+        if (typeof recalculateImposition === 'function') recalculateImposition();
+        if (typeof updateStatusBadge === 'function') updateStatusBadge();
+        if (typeof fitCanvasToScreen === 'function') fitCanvasToScreen();
+        else if (typeof window.fitSheet === 'function') window.fitSheet();
+        if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
       }
     });
   }
