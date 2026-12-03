@@ -1494,6 +1494,17 @@
                 </select>
               </div>
 
+              <div id="plotterMarkDimsContainer" class="grid grid-cols-2 gap-2 pt-0.5">
+                <div class="unit-mm">
+                  <span id="lblPlotterMarkSize" class="pp-field-label truncate">Žymės dydis:</span>
+                  <input type="number" id="inputPlotterMarkSize" value="4" min="1" max="20" step="0.5" class="w-full px-2 text-[11px] font-mono">
+                </div>
+                <div class="unit-mm">
+                  <span id="lblPlotterMarkOffset" class="pp-field-label truncate">Atstumas nuo krašto:</span>
+                  <input type="number" id="inputPlotterMarkOffset" value="8" min="2" max="50" step="0.5" class="w-full px-2 text-[11px] font-mono">
+                </div>
+              </div>
+
               <div>
                 <label id="lblCutExportMode" class="pp-field-label">Eksporto režimas:</label>
                 <select id="selectCutExportMode" class="w-full h-[28px] bg-[#1e1f22] rounded-[6px] px-2 text-[11px] text-[#e4e4e7] cursor-pointer">
@@ -1871,6 +1882,8 @@ const State = window.State = {
   cutCornerRadius: 0,
   plotterMarks: true,
   plotterMarkStyle: 'dots',
+  plotterMarkSizeMm: 4,
+  plotterMarkOffsetMm: 8,
   cutSpotColorName: 'CutContour',
   cutExportMode: '2page',
   lockCutToImage: false,
@@ -2955,6 +2968,10 @@ function applyUiTranslations(lang) {
   if (cornerRadLbl) cornerRadLbl.textContent = isEn ? 'Corner Radius:' : 'Spindulys:';
   const plotterMarksSpan = document.querySelector('#checkPlotterMarks')?.nextElementSibling;
   if (plotterMarksSpan) plotterMarksSpan.textContent = isEn ? 'Plotter Marks' : 'Ploterio taikiniai';
+  const lblPSize = document.getElementById('lblPlotterMarkSize');
+  if (lblPSize) lblPSize.textContent = isEn ? 'Mark Size:' : 'Žymės dydis:';
+  const lblPOff = document.getElementById('lblPlotterMarkOffset');
+  if (lblPOff) lblPOff.textContent = isEn ? 'Edge Offset:' : 'Atstumas nuo krašto:';
   const lblSpot = document.getElementById('lblSpotColorName');
   if (lblSpot) lblSpot.textContent = isEn ? 'Spot Color Name:' : 'Spot spalva (RIP):';
   const lblLockCut = document.getElementById('lblLockCutToImage');
@@ -5072,9 +5089,10 @@ function drawSlugLine(ctx, sx, sy, sw, sh, mmToPx) {
 }
 
 function drawPlotterRegistrationMarks(ctx, sx, sy, sw, sh, mmToPx) {
-  const margin = 8 * mmToPx;
+  const markSizeMm = Math.max(1, Number(State.plotterMarkSizeMm) || 4);
+  const margin = Math.max(2, Number(State.plotterMarkOffsetMm) || 8) * mmToPx;
   if (State.plotterMarkStyle === 'corner_l') {
-    const arm = 5 * mmToPx;
+    const arm = markSizeMm * mmToPx;
     ctx.save();
     ctx.strokeStyle = '#000000';
     ctx.lineWidth = Math.max(1, 0.35 * mmToPx);
@@ -5095,7 +5113,7 @@ function drawPlotterRegistrationMarks(ctx, sx, sy, sw, sh, mmToPx) {
     return;
   }
 
-  const dotDiaMm = 5.0; // Standard 5mm diameter optical black dots
+  const dotDiaMm = markSizeMm; // Default 4mm diameter optical black dots
   const dotRad = (dotDiaMm / 2) * mmToPx;
   const targets = [
     { x: sx + margin, y: sy + margin, type: 'origin' },
@@ -10899,7 +10917,24 @@ function setupEventListeners() {
       else if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
     });
   });
-  if (UI.checkPlotterMarks) UI.checkPlotterMarks.addEventListener('change', (e) => { State.plotterMarks = e.target.checked; if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas(); });
+  if (UI.checkPlotterMarks) UI.checkPlotterMarks.addEventListener('change', (e) => {
+    State.plotterMarks = e.target.checked;
+    const dimsBox = document.getElementById('plotterMarkDimsContainer');
+    if (dimsBox) dimsBox.classList.toggle('hidden', !State.plotterMarks);
+    if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+  });
+  const inpPlotterSize = document.getElementById('inputPlotterMarkSize');
+  if (inpPlotterSize) inpPlotterSize.addEventListener('input', (e) => {
+    const v = parseFloat(e.target.value);
+    State.plotterMarkSizeMm = (!isNaN(v) && v >= 1) ? v : 4;
+    if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+  });
+  const inpPlotterOffset = document.getElementById('inputPlotterMarkOffset');
+  if (inpPlotterOffset) inpPlotterOffset.addEventListener('input', (e) => {
+    const v = parseFloat(e.target.value);
+    State.plotterMarkOffsetMm = (!isNaN(v) && v >= 2) ? v : 8;
+    if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+  });
   const selPlotterStyle = document.getElementById('selectPlotterMarkStyle');
   if (selPlotterStyle) selPlotterStyle.addEventListener('change', (e) => { State.plotterMarkStyle = e.target.value; if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas(); });
   const selSpotColor = document.getElementById('selectSpotColorName');
@@ -12560,10 +12595,11 @@ window.downloadImpositionPDF = async function() {
 
   function drawOpticalMarks(targetPage) {
     if (!drawPlotterDots) return;
-    const m = 8 * ptPerMm;
+    const markSizeMm = Math.max(1, Number(State.plotterMarkSizeMm) || 4);
+    const m = Math.max(2, Number(State.plotterMarkOffsetMm) || 8) * ptPerMm;
     const markStyle = (document.getElementById('selectPlotterMarkStyle')?.value) || State.plotterMarkStyle || 'dots';
     if (markStyle === 'corner_l') {
-      const arm = 5 * ptPerMm;
+      const arm = markSizeMm * ptPerMm;
       const corners = [
         { x: m, y: m, dx: 1, dy: 1 },
         { x: sheetW_pt - m, y: m, dx: -1, dy: 1 },
@@ -12576,7 +12612,7 @@ window.downloadImpositionPDF = async function() {
       });
       return;
     }
-    const r = 2 * ptPerMm;
+    const r = (markSizeMm / 2) * ptPerMm;
     const dots = [
       { x: m, y: m },
       { x: sheetW_pt - m, y: m },
