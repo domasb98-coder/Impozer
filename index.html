@@ -1029,13 +1029,16 @@
                   <option value="custom">-- Įvesti rankiniu būdu --</option>
                 </select>
               </div>
-              <div class="unit-mm">
-                <span class="pp-field-label">Plotis:</span>
-                <input type="number" id="inputSheetWidth" data-alias="sheetWidth" value="320" min="50" max="3000" class="w-full px-2 text-[11px] font-mono">
-              </div>
-              <div class="unit-mm">
-                <span class="pp-field-label">Aukštis:</span>
-                <input type="number" id="inputSheetHeight" data-alias="sheetHeight" value="450" min="50" max="3000" class="w-full px-2 text-[11px] font-mono">
+              <div class="col-span-2 flex items-end gap-1.5">
+                <div class="unit-mm flex-1">
+                  <span class="pp-field-label">Plotis:</span>
+                  <input type="number" id="inputSheetWidth" data-alias="sheetWidth" value="320" min="50" max="3000" class="w-full px-2 text-[11px] font-mono">
+                </div>
+                <button id="btnSwapSheetOrientation" type="button" class="h-[28px] w-[28px] shrink-0 flex items-center justify-center bg-[#1e1f22] hover:bg-white/[0.08] text-[#e4e4e7] rounded-[6px] text-[12px] transition cursor-pointer" title="Sukeisti lanko plotį ir aukštį (⇄)">⇄</button>
+                <div class="unit-mm flex-1">
+                  <span class="pp-field-label">Aukštis:</span>
+                  <input type="number" id="inputSheetHeight" data-alias="sheetHeight" value="450" min="50" max="3000" class="w-full px-2 text-[11px] font-mono">
+                </div>
               </div>
             </div>
 
@@ -1099,14 +1102,10 @@
               </button>
             </div>
 
-            <div class="grid grid-cols-2 gap-1.5">
-              <button id="btnAutoFitMax" type="button" class="h-[28px] px-2 rounded-[6px] bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] font-medium text-[11px] transition flex items-center justify-center gap-1.5 cursor-pointer">
+            <div>
+              <button id="btnAutoFitMax" type="button" class="w-full h-[28px] px-2 rounded-[6px] bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] font-medium text-[11px] transition flex items-center justify-center gap-1.5 cursor-pointer">
                 <svg class="pp-icon w-3.5 h-3.5 text-[#9ca3af]" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
                 <span>Auto-Fit Max</span>
-              </button>
-              <button type="button" id="btnApplyGridChanges" class="h-[28px] px-2 bg-[#2f7cf6]/20 hover:bg-[#2f7cf6]/30 text-[#60a5fa] font-medium text-[11px] rounded-[6px] transition flex items-center justify-center gap-1.5 cursor-pointer">
-                <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-                <span>Taikyti</span>
               </button>
               <button id="btnAutoFit" type="button" class="hidden px-2 py-1 text-[11px]"></button>
             </div>
@@ -1129,19 +1128,12 @@
                 <input type="number" id="gutterY" data-alias="inputGutterY" value="2" min="0" max="100" step="0.5" class="w-full px-2 text-[11px] font-mono">
               </div>
             </div>
-
-            <div id="duplicatePageContainer" class="flex items-center justify-between pt-0.5">
-              <label class="text-[11px] text-[#e4e4e7] flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" id="checkDuplicatePages" data-alias="duplicatePage" class="rounded-[4px]">
-                <span>Kartoti puslapį (Step & Repeat)</span>
-              </label>
-            </div>
           </div>
 
           <!-- Margins & Creep -->
           <div class="pp-section space-y-2.5">
             <div class="flex items-center justify-between">
-              <label class="pp-section-title">Paraštės ir creep</label>
+              <label class="pp-section-title">Paraštės</label>
               <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-[#9ca3af] hover:text-[#e4e4e7]">
                 <input type="checkbox" id="checkAutoCenter" checked class="rounded-[4px]">
                 <span>Centruoti</span>
@@ -1156,8 +1148,16 @@
                 <span class="pp-field-label truncate">Šoninė paraštė:</span>
                 <input type="number" id="inputMarginSide" name="sideMargin" data-alias="marginSide" value="5" placeholder="5" min="0" max="100" class="w-full px-2 text-[11px] font-mono">
               </div>
+              <div class="unit-mm">
+                <span id="lblBackOffsetX" class="pp-field-label truncate">Back Offset X:</span>
+                <input type="number" id="inputBackOffsetX" value="0" min="-20" max="20" step="0.1" class="w-full px-2 text-[11px] font-mono">
+              </div>
+              <div class="unit-mm">
+                <span id="lblBackOffsetY" class="pp-field-label truncate">Back Offset Y:</span>
+                <input type="number" id="inputBackOffsetY" value="0" min="-20" max="20" step="0.1" class="w-full px-2 text-[11px] font-mono">
+              </div>
             </div>
-            <div>
+            <div id="creepControlContainer" class="hidden">
               <div class="flex items-center justify-between mb-1">
                 <span class="pp-field-label mb-0">Creep kompensavimas</span>
                 <span id="creepValLabel" class="text-[11px] font-mono text-[#e4e4e7]">0.0 mm</span>
@@ -1265,43 +1265,49 @@
                 <input type="checkbox" id="checkMinimalCrops" class="rounded-[4px]">
                 <span id="labelMinimalCrops" class="text-[#e4e4e7] truncate">Perimetras</span>
               </label>
-              <label class="flex items-center gap-1.5 cursor-pointer col-span-2" title="Giljotinos pjūviai visiems stulpeliams ir eilutėms išoriniame lanko perimetre">
+              <label class="flex items-center gap-1.5 cursor-pointer">
                 <input type="checkbox" id="chkIndividualMarks" checked class="rounded-[4px]">
-                <span class="text-[#e4e4e7] truncate">Giljotinos pjūviai (visi stulp./eil.)</span>
-              </label>
-              <label class="flex items-center gap-1.5 cursor-pointer">
-                <input type="checkbox" id="checkFoldMarks" class="rounded-[4px]">
-                <span class="text-[#9ca3af] truncate">Lankstymo žymės</span>
-              </label>
-              <label class="flex items-center gap-1.5 cursor-pointer">
-                <input type="checkbox" id="checkCenterMarks" class="rounded-[4px]">
-                <span class="text-[#9ca3af] truncate">Centro / Ašinės</span>
-              </label>
-              <label class="flex items-center gap-1.5 cursor-pointer">
-                <input type="checkbox" id="checkRegTargets" class="rounded-[4px]">
-                <span class="text-[#9ca3af] truncate">Taikiniai (Reg)</span>
+                <span class="text-[#e4e4e7] truncate">Giljotinos pjūviai</span>
               </label>
               <label class="flex items-center gap-1.5 cursor-pointer">
                 <input type="checkbox" id="checkCmykBars" class="rounded-[4px]">
                 <span class="text-[#9ca3af] truncate">CMYK juostelė</span>
               </label>
-              <label class="flex items-center gap-1.5 cursor-pointer">
-                <input type="checkbox" id="checkSlugLine" class="rounded-[4px]">
-                <span class="text-[#9ca3af] truncate">Info eilutė (Slug)</span>
-              </label>
-              <label class="flex items-center gap-1.5 cursor-pointer" title="Laiptelis ant nugarėlės lankų surinkimo kontrolei">
-                <input type="checkbox" id="checkCollatingMark" class="rounded-[4px]">
-                <span class="text-[#9ca3af] truncate">Surinkimo laiptelis</span>
-              </label>
-              <label class="flex items-center gap-1.5 cursor-pointer" title="Rodyklė nurodanti popieriaus padavimo/griebtuvo kraštą">
-                <input type="checkbox" id="checkGripperMark" class="rounded-[4px]">
-                <span class="text-[#9ca3af] truncate">Griebtuvo žymė</span>
-              </label>
-              <label class="flex items-center gap-1.5 cursor-pointer" title="Puslapių numerių užrašai prie kiekvieno pjūvio">
-                <input type="checkbox" id="checkPageLabels" class="rounded-[4px]">
-                <span class="text-[#9ca3af] truncate">Psl. numeriai</span>
-              </label>
             </div>
+
+            <details id="advancedMarksDetails" class="pt-1 border-t border-white/[0.06]">
+              <summary id="advancedMarksSummary" class="text-[11px] text-[#9ca3af] hover:text-[#e4e4e7] cursor-pointer select-none py-1">Advanced / Offset Marks</summary>
+              <div class="grid grid-cols-2 gap-1.5 text-[11px] pt-1.5">
+                <label class="flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" id="checkFoldMarks" class="rounded-[4px]">
+                  <span class="text-[#9ca3af] truncate">Lankstymo žymės</span>
+                </label>
+                <label class="flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" id="checkCenterMarks" class="rounded-[4px]">
+                  <span class="text-[#9ca3af] truncate">Centro / Ašinės</span>
+                </label>
+                <label class="flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" id="checkRegTargets" class="rounded-[4px]">
+                  <span class="text-[#9ca3af] truncate">Taikiniai (Reg)</span>
+                </label>
+                <label class="flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" id="checkSlugLine" class="rounded-[4px]">
+                  <span class="text-[#9ca3af] truncate">Info eilutė (Slug)</span>
+                </label>
+                <label class="flex items-center gap-1.5 cursor-pointer" title="Laiptelis ant nugarėlės lankų surinkimo kontrolei">
+                  <input type="checkbox" id="checkCollatingMark" class="rounded-[4px]">
+                  <span class="text-[#9ca3af] truncate">Surinkimo laiptelis</span>
+                </label>
+                <label class="flex items-center gap-1.5 cursor-pointer" title="Rodyklė nurodanti popieriaus padavimo/griebtuvo kraštą">
+                  <input type="checkbox" id="checkGripperMark" class="rounded-[4px]">
+                  <span class="text-[#9ca3af] truncate">Griebtuvo žymė</span>
+                </label>
+                <label class="flex items-center gap-1.5 cursor-pointer col-span-2" title="Puslapių numerių užrašai prie kiekvieno pjūvio">
+                  <input type="checkbox" id="checkPageLabels" class="rounded-[4px]">
+                  <span class="text-[#9ca3af] truncate">Psl. numeriai</span>
+                </label>
+              </div>
+            </details>
 
             <div class="pt-2 border-t border-white/[0.06] space-y-2 text-[11px]">
               <div class="grid grid-cols-2 gap-2">
@@ -1389,7 +1395,7 @@
                 <svg class="pp-icon w-3.5 h-3.5 text-[#9ca3af]" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
                 <span>Kirtimo kontūras (Print & Cut)</span>
               </label>
-              <span class="text-[10px] bg-[#1e1f22] text-[#9ca3af] px-1.5 py-0.5 rounded-[4px] font-mono">2 LANKAS</span>
+              <span id="cutSheetBadge" class="text-[10px] bg-[#1e1f22] text-[#9ca3af] px-1.5 py-0.5 rounded-[4px] font-mono">2 LANKAS</span>
             </div>
 
             <div class="space-y-2.5 text-xs">
@@ -1398,9 +1404,6 @@
                   <input type="checkbox" id="checkCutContourEnabled" class="rounded-[4px]">
                   <span class="text-[#e4e4e7] font-medium truncate">Generuoti kirtimo lanką</span>
                 </label>
-                <button type="button" id="btnDemoSticker" class="h-[24px] px-2 rounded-[5px] bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] text-[11px] font-medium flex items-center gap-1 cursor-pointer transition shrink-0" title="Užkrauti demonstracinį apvalų lipduką su permatomu fonu">
-                  <span>Demo lipdukas</span>
-                </button>
               </div>
 
               <div>
@@ -1421,16 +1424,18 @@
                     <div class="unit-mm w-16 shrink-0">
                       <input type="number" id="inputCutOffset" value="2" min="-10" max="25" step="0.5" class="w-full px-2 text-[11px] font-mono">
                     </div>
-                    <div class="grid grid-cols-4 gap-1 font-mono flex-1">
-                      <button type="button" class="quick-cut-offset h-[28px] text-[11px] rounded-[6px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] cursor-pointer" data-val="0">0</button>
-                      <button type="button" class="quick-cut-offset h-[28px] text-[11px] rounded-[6px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] cursor-pointer" data-val="1">1</button>
-                      <button type="button" class="quick-cut-offset h-[28px] text-[11px] rounded-[6px] bg-[#2f7cf6] text-white font-semibold cursor-pointer" data-val="2">+2</button>
-                      <button type="button" class="quick-cut-offset h-[28px] text-[11px] rounded-[6px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] cursor-pointer" data-val="3">+3</button>
+                    <div class="grid grid-cols-6 gap-1 font-mono flex-1">
+                      <button type="button" class="quick-cut-offset h-[28px] text-[10px] rounded-[6px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] cursor-pointer" data-val="-1">-1</button>
+                      <button type="button" class="quick-cut-offset h-[28px] text-[10px] rounded-[6px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] cursor-pointer" data-val="-0.5">-.5</button>
+                      <button type="button" class="quick-cut-offset h-[28px] text-[10px] rounded-[6px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] cursor-pointer" data-val="0">0</button>
+                      <button type="button" class="quick-cut-offset h-[28px] text-[10px] rounded-[6px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] cursor-pointer" data-val="1">+1</button>
+                      <button type="button" class="quick-cut-offset h-[28px] text-[10px] rounded-[6px] bg-[#2f7cf6] text-white font-semibold cursor-pointer" data-val="2">+2</button>
+                      <button type="button" class="quick-cut-offset h-[28px] text-[10px] rounded-[6px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] cursor-pointer" data-val="3">+3</button>
                     </div>
                   </div>
                 </div>
 
-                <div>
+                <div id="cutCornerRadiusContainer" class="hidden">
                   <div class="flex items-center justify-between mb-1">
                     <span class="pp-field-label mb-0">Spindulys:</span>
                     <span id="cutCornerRadiusVal" class="text-[11px] text-[#e4e4e7] font-mono">0 mm</span>
@@ -1781,6 +1786,8 @@ const State = window.State = {
   marginSide: 5,
   marginLeft: 5,
   marginRight: 5,
+  backOffsetX: 0,
+  backOffsetY: 0,
   creepMm: 0,
 
   bleedMm: 2,
@@ -2846,16 +2853,23 @@ function applyUiTranslations(lang) {
   const selInking = document.getElementById('selectMarkInking');
   if (selInking?.parentElement?.querySelector('span')) selInking.parentElement.querySelector('span').textContent = tr.mark_inking;
   if (selInking && selInking.options.length >= 2) {
-    selInking.options[0].textContent = tr.reg_color;
-    selInking.options[1].textContent = tr.black_only;
+    selInking.options[0].textContent = 'Registration';
+    selInking.options[1].textContent = '100% K';
   }
 
   const selWeight = document.getElementById('selectCropWeight');
   if (selWeight?.parentElement?.querySelector('span')) selWeight.parentElement.querySelector('span').textContent = tr.line_weight;
   if (selWeight && selWeight.options.length >= 2) {
-    selWeight.options[0].textContent = tr.hairline;
-    selWeight.options[1].textContent = tr.std_weight;
+    selWeight.options[0].textContent = '0.10 pt';
+    selWeight.options[1].textContent = '0.25 pt';
   }
+
+  const advMarksSum = document.getElementById('advancedMarksSummary');
+  if (advMarksSum) advMarksSum.textContent = isEn ? 'Advanced / Offset Marks' : 'Išplėstinės ofseto žymės';
+  const lblBackX = document.getElementById('lblBackOffsetX');
+  if (lblBackX) lblBackX.textContent = isEn ? 'Back Offset X:' : 'Nugarėlės X:';
+  const lblBackY = document.getElementById('lblBackOffsetY');
+  if (lblBackY) lblBackY.textContent = isEn ? 'Back Offset Y:' : 'Nugarėlės Y:';
 
   const inputCropL = document.getElementById('inputCropLength');
   const cropLLabel = inputCropL?.closest('.unit-mm')?.parentElement?.previousElementSibling;
@@ -2867,12 +2881,10 @@ function applyUiTranslations(lang) {
   // Section 8: Cut Contour (Print & Cut)
   const secCutHeader = document.querySelector('#checkCutContourEnabled')?.closest('.pp-section')?.querySelector('label span');
   if (secCutHeader) secCutHeader.textContent = tr.sec_cut;
-  const cutSheetBadge = document.querySelector('#checkCutContourEnabled')?.closest('.pp-section')?.querySelector('.text-\\[9px\\]');
-  if (cutSheetBadge) cutSheetBadge.textContent = isEn ? 'SHEET 2' : '2 LANKAS';
+  const cutSheetBadge = document.getElementById('cutSheetBadge');
+  if (cutSheetBadge) cutSheetBadge.textContent = isEn ? '2 SHEETS' : '2 LANKAS';
   const cutContourSpan = document.querySelector('#checkCutContourEnabled')?.nextElementSibling;
   if (cutContourSpan) cutContourSpan.textContent = tr.generate_cut;
-  const btnDemoStickerSpan = document.querySelector('#btnDemoSticker span');
-  if (btnDemoStickerSpan) btnDemoStickerSpan.textContent = tr.demo_sticker;
   const selContourMode = document.getElementById('selectContourMode');
   if (selContourMode) {
     if (selContourMode.previousElementSibling) selContourMode.previousElementSibling.textContent = tr.contour_type;
@@ -2882,13 +2894,13 @@ function applyUiTranslations(lang) {
     }
   }
   const cutOffDesc = document.querySelector('#cutOffsetLabel')?.previousElementSibling;
-  if (cutOffDesc) cutOffDesc.textContent = isEn ? 'Contour line offset from trim:' : 'Pjovimo linijos atstumas nuo objekto:';
+  if (cutOffDesc) cutOffDesc.textContent = isEn ? 'Contour offset:' : 'Atstumas:';
   const cornerRadLbl = document.querySelector('#cutCornerRadiusVal')?.previousElementSibling;
-  if (cornerRadLbl) cornerRadLbl.textContent = isEn ? 'Corner Radius (mm):' : 'Kampų spindulys (mm):';
+  if (cornerRadLbl) cornerRadLbl.textContent = isEn ? 'Corner Radius:' : 'Spindulys:';
   const plotterMarksSpan = document.querySelector('#checkPlotterMarks')?.nextElementSibling;
-  if (plotterMarksSpan) plotterMarksSpan.textContent = isEn ? 'Plotter Registration Dots' : 'Ploterio taikiniai (Dots)';
+  if (plotterMarksSpan) plotterMarksSpan.textContent = isEn ? 'Plotter Marks' : 'Ploterio taikiniai';
   const exportBothSpan = document.querySelector('#checkExportBothSheets')?.nextElementSibling;
-  if (exportBothSpan) exportBothSpan.textContent = isEn ? 'Duplicate PDF (1=Print, 2=Cut)' : 'Duplikatas PDF (1=Spauda, 2=Kirtimas)';
+  if (exportBothSpan) exportBothSpan.textContent = isEn ? '2-Page PDF' : '2 psl. PDF';
   const plotterNote = document.querySelector('#cutContourSection .bg-zinc-950\\/70');
   if (plotterNote) {
     plotterNote.innerHTML = isEn
@@ -4035,7 +4047,10 @@ function recalculateImposition() {
     frontSlots.forEach((fs, idx) => {
       const backItem = backPageResolver(fs, idx);
       if (!backItem || backItem.pageNumber == null) return;
-      const mirroredX = Math.round((blockMaxX - (fs.x - blockMinX) - fs.width) * 100) / 100;
+      const bOffX = Number(State.backOffsetX) || 0;
+      const bOffY = Number(State.backOffsetY) || 0;
+      const mirroredX = Math.round((blockMaxX - (fs.x - blockMinX) - fs.width + bOffX) * 100) / 100;
+      const mirroredY = Math.round((fs.y + bOffY) * 100) / 100;
       mirrored.push({
         id: nextSlotId++,
         index: idx,
@@ -4047,7 +4062,7 @@ function recalculateImposition() {
         pageNum: backItem.pageNumber,
         rotation: fs.rotation,
         x: mirroredX,
-        y: fs.y,
+        y: mirroredY,
         width: fs.width,
         height: fs.height,
         deleted: false
@@ -9874,6 +9889,53 @@ function setupEventListeners() {
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
     });
   }
+  const btnSwapSheet = document.getElementById('btnSwapSheetOrientation');
+  if (btnSwapSheet) {
+    btnSwapSheet.addEventListener('click', () => {
+      const oldW = State.sheetWidth;
+      const oldH = State.sheetHeight;
+      State.sheetWidth = oldH;
+      State.sheetHeight = oldW;
+      if (UI.inputSheetWidth) UI.inputSheetWidth.value = State.sheetWidth;
+      if (UI.inputSheetHeight) UI.inputSheetHeight.value = State.sheetHeight;
+      if (UI.selectSheetPreset) UI.selectSheetPreset.value = 'custom';
+      recalculateImposition();
+      if (typeof updateStatusBadge === 'function') updateStatusBadge();
+      if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+    });
+  }
+
+  const inputBackX = document.getElementById('inputBackOffsetX');
+  const inputBackY = document.getElementById('inputBackOffsetY');
+  if (inputBackX) {
+    inputBackX.addEventListener('input', (e) => {
+      const v = parseFloat(e.target.value);
+      State.backOffsetX = !isNaN(v) ? v : 0;
+      recalculateImposition();
+      if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+    });
+  }
+  if (inputBackY) {
+    inputBackY.addEventListener('input', (e) => {
+      const v = parseFloat(e.target.value);
+      State.backOffsetY = !isNaN(v) ? v : 0;
+      recalculateImposition();
+      if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+    });
+  }
+
+  function updateCreepVisibility() {
+    const el = document.getElementById('creepControlContainer');
+    if (!el) return;
+    const m = State.mode || (UI.selectMode ? UI.selectMode.value : '');
+    const isBooklet = /saddle|booklet|perfect/i.test(m);
+    el.classList.toggle('hidden', !isBooklet);
+  }
+  if (UI.selectMode) {
+    UI.selectMode.addEventListener('change', updateCreepVisibility);
+  }
+  updateCreepVisibility();
+
   if (UI.inputMarginSide) {
     UI.inputMarginSide.addEventListener('input', (e) => {
       const val = parseFloat(e.target.value);
@@ -10300,9 +10362,18 @@ function setupEventListeners() {
     }
   };
 
+  const updateCornerRadiusVisibility = () => {
+    const radBox = document.getElementById('cutCornerRadiusContainer');
+    if (!radBox) return;
+    const modeVal = UI.selectContourMode ? UI.selectContourMode.value : State.contourMode;
+    radBox.classList.toggle('hidden', modeVal !== 'box');
+  };
+  updateCornerRadiusVisibility();
+
   if (UI.selectContourMode) {
     UI.selectContourMode.addEventListener('change', (e) => {
       State.contourMode = e.target.value;
+      updateCornerRadiusVisibility();
       invalidateAndReextractContour();
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
     });
@@ -10314,7 +10385,7 @@ function setupEventListeners() {
     UI.inputCutOffset.addEventListener('input', (e) => {
       const val = parseFloat(e.target.value);
       State.cutOffsetMm = !isNaN(val) ? val : 2;
-      if (UI.cutOffsetLabel) UI.cutOffsetLabel.textContent = `+${State.cutOffsetMm.toFixed(1)} mm`;
+      if (UI.cutOffsetLabel) UI.cutOffsetLabel.textContent = `${State.cutOffsetMm >= 0 ? '+' : ''}${State.cutOffsetMm.toFixed(1)} mm`;
       invalidateAndReextractContour();
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
     });
@@ -10322,16 +10393,16 @@ function setupEventListeners() {
   document.querySelectorAll('.quick-cut-offset').forEach(btn => {
     btn.addEventListener('click', (e) => {
       document.querySelectorAll('.quick-cut-offset').forEach(b => {
-        b.className = 'quick-cut-offset h-[28px] text-[11px] rounded-[6px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] cursor-pointer';
+        b.className = 'quick-cut-offset h-[28px] text-[10px] rounded-[6px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] cursor-pointer';
       });
-      e.currentTarget.className = 'quick-cut-offset h-[28px] text-[11px] rounded-[6px] bg-[#2f7cf6] text-white font-semibold cursor-pointer';
+      e.currentTarget.className = 'quick-cut-offset h-[28px] text-[10px] rounded-[6px] bg-[#2f7cf6] text-white font-semibold cursor-pointer';
       const off = parseFloat(e.currentTarget.getAttribute('data-val'));
       State.cutOffsetMm = !isNaN(off) ? off : 2;
       if (UI.inputCutOffset) UI.inputCutOffset.value = State.cutOffsetMm;
-      if (UI.cutOffsetLabel) UI.cutOffsetLabel.textContent = `+${State.cutOffsetMm.toFixed(1)} mm`;
+      if (UI.cutOffsetLabel) UI.cutOffsetLabel.textContent = `${State.cutOffsetMm >= 0 ? '+' : ''}${State.cutOffsetMm.toFixed(1)} mm`;
       invalidateAndReextractContour();
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
-      showToast(`Kirtimo linija: +${State.cutOffsetMm} mm`);
+      showToast(`Kirtimo linija: ${State.cutOffsetMm >= 0 ? '+' : ''}${State.cutOffsetMm} mm`);
     });
   });
 
