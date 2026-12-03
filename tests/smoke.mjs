@@ -605,6 +605,42 @@ async function run() {
       `sheet=${matchSheetCheck.w}x${matchSheetCheck.h}mm`
     );
 
+    // 5f. i18n EN/LT regression test
+    await page.evaluate(() => {
+      const tc = document.getElementById('toastContainer');
+      if (tc) tc.innerHTML = '';
+    });
+    await page.click('#btnLangEn');
+    await page.evaluate(() => {
+      if (typeof window.fitSheetToFile === 'function') window.fitSheetToFile(false);
+    });
+    const enLeaks = await page.evaluate(() => {
+      const ltRe = /[ąčęėįšųūžĄČĘĖĮŠŲŪŽ]/;
+      const out = [];
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = walker.nextNode())) {
+        const t = n.textContent.trim();
+        if (!t || !ltRe.test(t)) continue;
+        const el = n.parentElement;
+        if (!el || el.closest('script, style, .hidden')) continue;
+        const style = window.getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden') continue;
+        out.push(`${el.id || el.tagName}:${t.slice(0, 30)}`);
+      }
+      return out;
+    });
+    await page.click('#btnLangLt');
+    const ltCheck = await page.evaluate(() => {
+      const lbl = document.getElementById('lblMatchSheetToFile')?.textContent?.trim() || '';
+      return lbl.includes('Lankas');
+    });
+    record(
+      'i18n EN/LT Switch',
+      enLeaks.length === 0 && ltCheck,
+      `enLeaks=${enLeaks.length}${enLeaks.length ? ' (' + enLeaks.slice(0, 3).join(', ') + ')' : ''}, ltOk=${ltCheck}`
+    );
+
     // 6. Console & page errors
     record(
       'Console & Runtime Errors',
