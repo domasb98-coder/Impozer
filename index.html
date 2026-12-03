@@ -10143,8 +10143,15 @@ function setupEventListeners() {
     });
   }
   window.fitSheetToFile = function(silent = false) {
-    const artW = Math.max(1, Number(State.sourcePageWidth) || 100);
-    const artH = Math.max(1, Number(State.sourcePageHeight) || 100);
+    const firstPage = (State.pdfPages && State.pdfPages[0]) || null;
+    const artW = Number(State.sourcePageWidth) || Number(firstPage?.widthMm) || Number(UI.inputPageWidth?.value) || 0;
+    const artH = Number(State.sourcePageHeight) || Number(firstPage?.heightMm) || Number(UI.inputPageHeight?.value) || 0;
+    if (!artW || !artH) {
+      if (!silent && typeof showToast === 'function') {
+        showToast(State.lang === 'en' ? 'Please load a file first' : 'Pirmiausia įkelkite failą', 'warning');
+      }
+      return;
+    }
     const bleedMm = Math.max(0, Number(State.bleedMm) || 0);
     const targetW = +(artW + 2 * bleedMm).toFixed(2);
     const targetH = +(artH + 2 * bleedMm).toFixed(2);

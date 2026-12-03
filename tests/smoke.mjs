@@ -589,13 +589,15 @@ async function run() {
       `normW=${lockCutCheck.normW}, normWAfter=${lockCutCheck.normWAfter}`
     );
 
-    // 5e. Match Sheet to File auto-artboard sizing check
+    // 5e. Match Sheet to File auto-artboard sizing check (even when checkbox is OFF)
     const matchSheetCheck = await page.evaluate(() => {
+      const chk = document.getElementById('checkMatchSheetToFile');
+      if (chk) { chk.checked = false; chk.dispatchEvent(new Event('change')); }
+      State.matchSheetToFile = false;
       State.sourcePageWidth = 85;
       State.sourcePageHeight = 55;
       State.bleedMm = 2;
-      State.matchSheetToFile = true;
-      window.fitSheetToFile(true);
+      document.getElementById('btnFitSheetToFile')?.click();
       const ok = State.sheetPreset === 'custom' && State.sheetWidth === 89 && State.sheetHeight === 59 && State.cols === 1 && State.rows === 1;
       return { ok, w: State.sheetWidth, h: State.sheetHeight };
     });
