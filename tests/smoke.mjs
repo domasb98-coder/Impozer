@@ -589,6 +589,22 @@ async function run() {
       `normW=${lockCutCheck.normW}, normWAfter=${lockCutCheck.normWAfter}`
     );
 
+    // 5e. Match Sheet to File auto-artboard sizing check
+    const matchSheetCheck = await page.evaluate(() => {
+      State.sourcePageWidth = 85;
+      State.sourcePageHeight = 55;
+      State.bleedMm = 2;
+      State.matchSheetToFile = true;
+      window.fitSheetToFile(true);
+      const ok = State.sheetPreset === 'custom' && State.sheetWidth === 89 && State.sheetHeight === 59 && State.cols === 1 && State.rows === 1;
+      return { ok, w: State.sheetWidth, h: State.sheetHeight };
+    });
+    record(
+      'Match Sheet to File',
+      matchSheetCheck.ok,
+      `sheet=${matchSheetCheck.w}x${matchSheetCheck.h}mm`
+    );
+
     // 6. Console & page errors
     record(
       'Console & Runtime Errors',

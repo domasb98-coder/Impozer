@@ -1042,6 +1042,14 @@
               </div>
             </div>
 
+            <div class="flex items-center justify-between gap-2 pt-0.5">
+              <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-[#e4e4e7]">
+                <input type="checkbox" id="checkMatchSheetToFile" checked class="rounded-[4px]">
+                <span id="lblMatchSheetToFile">Lankas pagal failą</span>
+              </label>
+              <button id="btnFitSheetToFile" type="button" class="h-[24px] px-2 bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] rounded-[5px] text-[10px] font-medium transition cursor-pointer whitespace-nowrap">Pagal failą</button>
+            </div>
+
             <div>
               <span class="pp-field-label">Spaudos būdas:</span>
               <select id="selectPrintStyle" class="w-full h-[28px] bg-[#1e1f22] rounded-[6px] px-2.5 text-[12px] text-[#e4e4e7] cursor-pointer">
@@ -1103,6 +1111,14 @@
                 <svg id="iconLockGrid" class="pp-icon w-3 h-3" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
                 <span id="labelLockGrid">Fiksuoti</span>
               </button>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-0.5">
+              <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-[#e4e4e7]">
+                <input type="checkbox" id="checkMatchSheetToFile" checked class="rounded-[4px]">
+                <span id="lblMatchSheetToFile">Lankas pagal failą</span>
+              </label>
+              <button id="btnFitSheetToFile" type="button" class="h-[24px] px-2 bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] rounded-[5px] text-[10px] font-medium transition cursor-pointer whitespace-nowrap">Pagal failą</button>
             </div>
 
             <div>
@@ -1184,6 +1200,14 @@
               <button id="btnMatchGuttersToBleed" class="h-[24px] px-2 bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] rounded-[5px] text-[10px] font-medium transition cursor-pointer flex items-center gap-1" title="Nustatyti tarpus tarp gaminių lygius 2× užlaida">
                 <span>Tarpai = 2× Bleed</span>
               </button>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-0.5">
+              <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-[#e4e4e7]">
+                <input type="checkbox" id="checkMatchSheetToFile" checked class="rounded-[4px]">
+                <span id="lblMatchSheetToFile">Lankas pagal failą</span>
+              </label>
+              <button id="btnFitSheetToFile" type="button" class="h-[24px] px-2 bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] rounded-[5px] text-[10px] font-medium transition cursor-pointer whitespace-nowrap">Pagal failą</button>
             </div>
 
             <div>
@@ -1796,6 +1820,7 @@ const State = window.State = {
 
   sheetWidth: 320,
   sheetHeight: 450,
+  matchSheetToFile: (typeof localStorage !== 'undefined' ? localStorage.getItem('impozitor_match_sheet_to_file') !== 'false' : true),
   sheetPreset: 'SRA3',
   printStyle: 'sheetwise', // 'sheetwise', 'workandturn', 'single'
 
@@ -2907,6 +2932,10 @@ function applyUiTranslations(lang) {
   const lblBackY = document.getElementById('lblBackOffsetY');
   if (lblBackY) lblBackY.textContent = isEn ? 'Back Offset Y:' : 'Nugarėlės Y:';
 
+  const lblMatchSheet = document.getElementById('lblMatchSheetToFile');
+  if (lblMatchSheet) lblMatchSheet.textContent = isEn ? 'Match Sheet to File' : 'Lankas pagal failą';
+  const btnFitSheet = document.getElementById('btnFitSheetToFile');
+  if (btnFitSheet) btnFitSheet.textContent = isEn ? 'Fit to File' : 'Pagal failą';
   const lblAutoBleed = document.getElementById('lblAutoBleed');
   if (lblAutoBleed) lblAutoBleed.textContent = isEn ? 'Auto-Bleed (Mirror / Extend)' : 'Auto-užlaida (atspindėti kraštus)';
 
@@ -7745,6 +7774,9 @@ async function handlePdfUpload(fileOrFiles) {
     window.refreshProductRefRatio(first.widthMm, first.heightMm);
   }
   applyCleanInitial1x1Grid(first.widthMm, first.heightMm, indexedPages.length);
+  if (State.matchSheetToFile && typeof window.fitSheetToFile === 'function') {
+    window.fitSheetToFile(true);
+  }
   recalculateImposition();
   updateStatusBadge();
   if (typeof renderPageList === 'function') renderPageList();
@@ -10106,6 +10138,56 @@ function setupEventListeners() {
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
     });
   }
+  window.fitSheetToFile = function(silent = false) {
+    const artW = Math.max(1, Number(State.sourcePageWidth) || 100);
+    const artH = Math.max(1, Number(State.sourcePageHeight) || 100);
+    const bleedMm = Math.max(0, Number(State.bleedMm) || 0);
+    const targetW = +(artW + 2 * bleedMm).toFixed(2);
+    const targetH = +(artH + 2 * bleedMm).toFixed(2);
+
+    State.sheetPreset = 'custom';
+    State.sheetWidth = targetW;
+    State.sheetHeight = targetH;
+    State.marginTop = 0;
+    State.marginBottom = 0;
+    State.marginSide = 0;
+    State.marginLeft = 0;
+    State.marginRight = 0;
+    State.cols = 1;
+    State.rows = 1;
+
+    if (UI.selectSheetPreset) UI.selectSheetPreset.value = 'custom';
+    if (UI.inputSheetWidth) UI.inputSheetWidth.value = targetW;
+    if (UI.inputSheetHeight) UI.inputSheetHeight.value = targetH;
+    if (UI.inputMarginTop) UI.inputMarginTop.value = 0;
+    if (UI.inputMarginSide) UI.inputMarginSide.value = 0;
+    if (UI.inputCols) UI.inputCols.value = 1;
+    if (UI.inputRows) UI.inputRows.value = 1;
+
+    if (typeof recalculateImposition === 'function') recalculateImposition();
+    if (typeof updateStatusBadge === 'function') updateStatusBadge();
+    if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+    if (typeof fitCanvasToScreen === 'function') fitCanvasToScreen();
+    if (!silent && typeof showToast === 'function') {
+      showToast(State.lang === 'en'
+        ? `Sheet fitted to file: ${targetW} × ${targetH} mm`
+        : `Lankas pritaikytas failui: ${targetW} × ${targetH} mm`, 'info');
+    }
+  };
+
+  const chkMatchSheet = document.getElementById('checkMatchSheetToFile');
+  if (chkMatchSheet) {
+    chkMatchSheet.checked = Boolean(State.matchSheetToFile);
+    chkMatchSheet.addEventListener('change', (e) => {
+      State.matchSheetToFile = e.target.checked;
+      try { localStorage.setItem('impozitor_match_sheet_to_file', String(State.matchSheetToFile)); } catch {}
+    });
+  }
+  const btnFitSheet = document.getElementById('btnFitSheetToFile');
+  if (btnFitSheet) {
+    btnFitSheet.addEventListener('click', () => window.fitSheetToFile(false));
+  }
+
   const btnSwapSheet = document.getElementById('btnSwapSheetOrientation');
   if (btnSwapSheet) {
     btnSwapSheet.addEventListener('click', () => {
