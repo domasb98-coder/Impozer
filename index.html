@@ -5663,7 +5663,9 @@ window.resetAndCleanImposition = function() {
 
   const visibleCount = typeof window.getActiveSheetSlots === 'function' ? window.getActiveSheetSlots().length : (activeCols * activeRows);
   if (typeof showToast === 'function') {
-    showToast(`Auto-Fit Max: ${activeCols} × ${activeRows} (${visibleCount} vnt./lanke, ${State.totalSheets || 1} lank., ${slotW}×${slotH} mm, ${artworkRot}°)`, 'success');
+    showToast(State.lang === 'en'
+    ? `Auto-Fit Max: ${activeCols} × ${activeRows} (${visibleCount} / sheet, ${State.totalSheets || 1} sheet(s), ${slotW}×${slotH} mm, ${artworkRot}°)`
+    : `Auto-Fit Max: ${activeCols} × ${activeRows} (${visibleCount} vnt./lanke, ${State.totalSheets || 1} lank., ${slotW}×${slotH} mm, ${artworkRot}°)`, 'success');
   }
 };
 
@@ -7804,7 +7806,7 @@ async function exportImposedPdf() {
     showToast(state.lang === 'en' ? 'PDF successfully generated and downloaded!' : 'PDF sėkmingai sugeneruotas ir atsisiųstas!');
   } catch (err) {
     console.error('Export error:', err);
-    showToast('Eksportavimo klaida: ' + err.message, 'error');
+    showToast((State.lang === 'en' ? 'Export error: ' : 'Eksportavimo klaida: ') + err.message, 'error');
   }
 }
 
@@ -8056,7 +8058,9 @@ window.generateCutSheet = function() {
   window.triggerRealDownload(svgContent, filename, 'image/svg+xml');
 
   if (typeof showToast === 'function') {
-    showToast(`Pjovimo kontūras (${filename}) paruoštas!`, 'success');
+    showToast(State.lang === 'en'
+      ? `Cut contour (${filename}) ready!`
+      : `Pjovimo kontūras (${filename}) paruoštas!`, 'success');
   }
 };
 
@@ -9498,7 +9502,9 @@ function setupEventListeners() {
     }
 
     if (typeof showToast === 'function') {
-      showToast(`Tinklelis užfiksuotas: ${finalCols} × ${finalRows} (${finalCols * finalRows} vnt.)`, 'success');
+      showToast(State.lang === 'en'
+        ? `Grid locked: ${finalCols} × ${finalRows} (${finalCols * finalRows} pcs)`
+        : `Tinklelis užfiksuotas: ${finalCols} × ${finalRows} (${finalCols * finalRows} vnt.)`, 'success');
     }
   });
 
@@ -9509,7 +9515,9 @@ function setupEventListeners() {
     UI.checkAutoCenter.addEventListener('change', (e) => {
       State.autoCenter = e.target.checked;
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
-      showToast(State.autoCenter ? 'Tinklelis centruojamas lanke' : 'Naudojamos fiksuotos paraštės');
+      showToast(State.autoCenter
+        ? (State.lang === 'en' ? 'Grid centered on sheet' : 'Tinklelis centruojamas lanke')
+        : (State.lang === 'en' ? 'Using fixed margins' : 'Naudojamos fiksuotos paraštės'));
     });
   }
 
@@ -9825,7 +9833,7 @@ function setupEventListeners() {
         updateStatusBadge();
         recalculateImposition();
         if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
-        showToast(`Gaminio formatas: ${w}×${h} mm`);
+        showToast(State.lang === 'en' ? `Product size: ${w}×${h} mm` : `Gaminio formatas: ${w}×${h} mm`);
       }
     });
   });
@@ -10054,7 +10062,7 @@ function setupEventListeners() {
       if (UI.inputBleed) UI.inputBleed.value = bleed;
       updateSheetNavigationUI();
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
-      showToast(`Užlaida: ${bleed} mm`);
+      showToast(State.lang === 'en' ? `Bleed: ${bleed} mm` : `Užlaida: ${bleed} mm`);
     });
   });
 
@@ -10397,7 +10405,7 @@ function setupEventListeners() {
       if (UI.inputCropOffset) UI.inputCropOffset.value = State.cropOffset;
       updateSheetNavigationUI();
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
-      showToast(`Atitraukimas: ${State.cropOffset} mm`);
+      showToast(State.lang === 'en' ? `Mark offset: ${State.cropOffset} mm` : `Atitraukimas: ${State.cropOffset} mm`);
     });
   });
 
@@ -10412,7 +10420,7 @@ function setupEventListeners() {
       if (UI.inputCropLength) UI.inputCropLength.value = State.cropLength;
       updateSheetNavigationUI();
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
-      showToast(`Ilgis: ${State.cropLength} mm`);
+      showToast(State.lang === 'en' ? `Mark length: ${State.cropLength} mm` : `Ilgis: ${State.cropLength} mm`);
     });
   });
 
@@ -10421,7 +10429,9 @@ function setupEventListeners() {
     UI.checkCutContourEnabled.addEventListener('change', (e) => {
       State.cutContourEnabled = e.target.checked;
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
-      showToast(State.cutContourEnabled ? 'Kirtimo kontūras įjungtas (+2mm)' : 'Kirtimo kontūras išjungtas');
+      showToast(State.cutContourEnabled
+        ? (State.lang === 'en' ? 'Cut contour enabled (+2mm)' : 'Kirtimo kontūras įjungtas (+2mm)')
+        : (State.lang === 'en' ? 'Cut contour disabled' : 'Kirtimo kontūras išjungtas'));
     });
   }
   const invalidateAndReextractContour = () => {
@@ -10478,7 +10488,7 @@ function setupEventListeners() {
       if (UI.cutOffsetLabel) UI.cutOffsetLabel.textContent = `${State.cutOffsetMm >= 0 ? '+' : ''}${State.cutOffsetMm.toFixed(1)} mm`;
       invalidateAndReextractContour();
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
-      showToast(`Kirtimo linija: ${State.cutOffsetMm >= 0 ? '+' : ''}${State.cutOffsetMm} mm`);
+      showToast((State.lang === 'en' ? 'Cut offset: ' : 'Kirtimo linija: ') + `${State.cutOffsetMm >= 0 ? '+' : ''}${State.cutOffsetMm} mm`);
     });
   });
 
@@ -10530,11 +10540,11 @@ function setupEventListeners() {
       if (State.viewCutSheet) {
         UI.btnToggleCutView.className = 'h-[30px] px-2.5 bg-[#2f7cf6]/20 text-[#60a5fa] rounded-[6px] transition text-[12px] font-medium flex items-center gap-1.5 cursor-pointer';
         if (UI.labelCutView) UI.labelCutView.textContent = 'Spauda';
-        showToast('Rodomas Kirtimo lankas (Cut Sheet)', 'info');
+        showToast(State.lang === 'en' ? 'Showing Cut Sheet' : 'Rodomas Kirtimo lankas (Cut Sheet)', 'info');
       } else {
         UI.btnToggleCutView.className = 'h-[30px] px-2.5 bg-transparent hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] rounded-[6px] transition text-[12px] font-medium flex items-center gap-1.5 cursor-pointer';
         if (UI.labelCutView) UI.labelCutView.textContent = 'Kirtimas';
-        showToast('Rodomas Spaudos lankas (Print Sheet)');
+        showToast(State.lang === 'en' ? 'Showing Print Sheet' : 'Rodomas Spaudos lankas (Print Sheet)');
       }
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
     });
@@ -10632,7 +10642,7 @@ function setupEventListeners() {
       closeSheetModal();
       recalculateImposition();
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
-      showToast(`Dydis „${name}“ (${w}×${h} mm) pridėtas!`);
+      showToast(State.lang === 'en' ? `Size "${name}" (${w}×${h} mm) added!` : `Dydis „${name}“ (${w}×${h} mm) pridėtas!`);
     });
   }
 
@@ -11986,7 +11996,7 @@ window.copyToClipboard = function(text) {
 window.downloadImpositionPDF = async function() {
   if (!window.PDFLib) {
     if (typeof showToast === 'function') {
-      showToast('Klaida: PDFLib biblioteka nepasiekiama.', 'error');
+      showToast(State.lang === 'en' ? 'Error: PDFLib library unavailable.' : 'Klaida: PDFLib biblioteka nepasiekiama.', 'error');
     }
     return;
   }
