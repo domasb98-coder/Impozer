@@ -12088,39 +12088,53 @@ window.downloadImpositionPDF = async function() {
     return null;
   }
 
+  const spotColorRefByDoc = new WeakMap();
+  function getOrCreateSpotColorRef(pdfDoc, spotName) {
+    if (spotColorRefByDoc.has(pdfDoc)) return spotColorRefByDoc.get(pdfDoc);
+    const { PDFName } = PDFLib;
+    const ctx = pdfDoc.context;
+    const fnDict = ctx.obj({
+      FunctionType: 2,
+      Domain: [0, 1],
+      Range: [0, 1, 0, 1, 0, 1, 0, 1],
+      C0: [0, 0, 0, 0],
+      C1: [0, 1, 0, 0],
+      N: 1
+    });
+    const fnRef = ctx.register(fnDict);
+    const sepArray = ctx.obj([
+      PDFName.of('Separation'),
+      PDFName.of(spotName || 'CutContour'),
+      PDFName.of('DeviceCMYK'),
+      fnRef
+    ]);
+    const sepRef = ctx.register(sepArray);
+    spotColorRefByDoc.set(pdfDoc, sepRef);
+    return sepRef;
+  }
+
   function registerSpotColorOnPage(pdfDoc, page, spotName) {
     try {
-      const { PDFName, PDFDict } = PDFLib;
+      const { PDFName } = PDFLib;
       const ctx = pdfDoc.context;
-      const fnDict = ctx.obj({
-        FunctionType: 2,
-        Domain: [0, 1],
-        C0: [0, 0, 0, 0],
-        C1: [0, 1, 0, 0],
-        N: 1
-      });
-      const fnRef = ctx.register(fnDict);
-      const sepArray = ctx.obj([
-        PDFName.of('Separation'),
-        PDFName.of(spotName || 'CutContour'),
-        PDFName.of('DeviceCMYK'),
-        fnRef
-      ]);
-      const sepRef = ctx.register(sepArray);
+      const sepRef = getOrCreateSpotColorRef(pdfDoc, spotName);
       let res = page.node.Resources();
       if (!res) {
         res = ctx.obj({});
         page.node.set(PDFName.of('Resources'), res);
       }
-      let csDict = res.lookup(PDFName.of('ColorSpace'), PDFDict);
+      let csDict = res.get(PDFName.of('ColorSpace'));
+      if (csDict && typeof csDict.set !== 'function') {
+        csDict = ctx.lookup(csDict);
+      }
       if (!csDict) {
         csDict = ctx.obj({});
         res.set(PDFName.of('ColorSpace'), csDict);
       }
-      csDict.set(PDFName.of('CSCut'), sepRef);
+      csDict.set(PDFName.of('CS_CutContour'), sepRef);
       return true;
     } catch (e) {
-      console.warn('Spot color registration fallback to CMYK magenta:', e);
+      console.error('Spot color registration error:', e);
       return false;
     }
   }
@@ -12236,10 +12250,10 @@ window.downloadImpositionPDF = async function() {
 
       const drawCutSlotsOnPage = (targetDoc, targetCutPage, slotsList) => {
         const hasSpot = registerSpotColorOnPage(targetDoc, targetCutPage, spotColorName);
-        const setSpotOrRgb = () => (hasSpot && PDFLib.PDFOperator && PDFLib.PDFOperatorNames && PDFLib.PDFName && PDFLib.PDFNumber)
+        const setSpotOrRgb = () => (hasSpot && PDFLib.PDFOperator && PDFLib.PDFName && PDFLib.PDFNumber)
           ? [
-              PDFLib.PDFOperator.of(PDFLib.PDFOperatorNames.StrokingColorSpace, [PDFLib.PDFName.of('CSCut')]),
-              PDFLib.PDFOperator.of(PDFLib.PDFOperatorNames.StrokingColor, [PDFLib.PDFNumber.of(1)])
+              PDFLib.PDFOperator.of('CS', [PDFLib.PDFName.of('CS_CutContour')]),
+              PDFLib.PDFOperator.of('SCN', [PDFLib.PDFNumber.of(1)])
             ]
           : [PDFLib.setStrokingColor(rgb(1, 0, 1))];
 
