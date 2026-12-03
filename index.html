@@ -12347,18 +12347,41 @@ window.downloadImpositionPDF = async function() {
               }
             }
           } else {
+            const cutOffPt = (Number(State.cutOffsetMm) || 0) * ptPerMm;
+            const rx = slotX_pt - cutOffPt;
+            const ry = slotY_pt - cutOffPt;
+            const rw = Math.max(1, slotW_pt + cutOffPt * 2);
+            const rh = Math.max(1, slotH_pt + cutOffPt * 2);
+            const rawRadiusMm = parseFloat(State.cutCornerRadius ?? document.getElementById('cutCornerRadius')?.value) || 0;
+            const r = Math.max(0, Math.min(rawRadiusMm * ptPerMm, rw / 2, rh / 2));
+
             const ops = [
               PDFLib.pushGraphicsState(),
               ...setSpotOrRgb(),
-              PDFLib.setLineWidth(0.25),
-              PDFLib.moveTo(slotX_pt, slotY_pt),
-              PDFLib.lineTo(slotX_pt + slotW_pt, slotY_pt),
-              PDFLib.lineTo(slotX_pt + slotW_pt, slotY_pt + slotH_pt),
-              PDFLib.lineTo(slotX_pt, slotY_pt + slotH_pt),
-              PDFLib.closePath(),
-              PDFLib.stroke(),
-              PDFLib.popGraphicsState()
+              PDFLib.setLineWidth(0.25)
             ];
+            if (r > 0 && typeof PDFLib.appendBezierCurve === 'function') {
+              const k = 0.5522847498 * r;
+              ops.push(
+                PDFLib.moveTo(rx + r, ry),
+                PDFLib.lineTo(rx + rw - r, ry),
+                PDFLib.appendBezierCurve(rx + rw - r + k, ry, rx + rw, ry + r - k, rx + rw, ry + r),
+                PDFLib.lineTo(rx + rw, ry + rh - r),
+                PDFLib.appendBezierCurve(rx + rw, ry + rh - r + k, rx + rw - r + k, ry + rh, rx + rw - r, ry + rh),
+                PDFLib.lineTo(rx + r, ry + rh),
+                PDFLib.appendBezierCurve(rx + r - k, ry + rh, rx, ry + rh - r + k, rx, ry + rh - r),
+                PDFLib.lineTo(rx, ry + r),
+                PDFLib.appendBezierCurve(rx, ry + r - k, rx + r - k, ry, rx + r, ry)
+              );
+            } else {
+              ops.push(
+                PDFLib.moveTo(rx, ry),
+                PDFLib.lineTo(rx + rw, ry),
+                PDFLib.lineTo(rx + rw, ry + rh),
+                PDFLib.lineTo(rx, ry + rh)
+              );
+            }
+            ops.push(PDFLib.closePath(), PDFLib.stroke(), PDFLib.popGraphicsState());
             targetCutPage.pushOperators(...ops);
           }
         });

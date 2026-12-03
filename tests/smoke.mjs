@@ -453,6 +453,71 @@ async function run() {
       `transparentPts=${contourCheck.tLen}, opaqueWhitePts=${contourCheck.wLen}, islands=${contourCheck.islands}`
     );
 
+    // 5b. Rounded rectangle CutContour PDF export check
+    const roundedCutCheck = await page.evaluate(async () => {
+      let capturedBlob = null;
+      const origDl = window.triggerRealDownload;
+      window.triggerRealDownload = (blob) => { capturedBlob = blob; };
+      try {
+        if (typeof loadDemoSticker === 'function') loadDemoSticker();
+        State.cutContourEnabled = true;
+        State.contourMode = 'box';
+        State.cutCornerRadius = 3;
+        State.cutOffsetMm = 2;
+        State.cutExportMode = '2page';
+        const selMode = document.getElementById('selectContourMode');
+        if (selMode) selMode.value = 'box';
+        const radIn = document.getElementById('cutCornerRadius');
+        if (radIn) radIn.value = '3';
+        if (typeof recalculateImposition === 'function') recalculateImposition();
+        await window.downloadImpositionPDF();
+        if (!capturedBlob) return { ok: false, reason: 'no blob' };
+        const buf = await capturedBlob.arrayBuffer();
+        const doc = await PDFLib.PDFDocument.load(buf);
+        const pages = doc.getPages();
+        if (pages.length < 2) return { ok: false, reason: `pages=${pages.length}` };
+        const contents = pages[1].node.Contents();
+        let csStr = '';
+        if (contents) {
+          const streams = typeof contents.asArray === 'function'
+            ? contents.asArray().map(ref => doc.context.lookup(ref))
+            : [doc.context.lookup(contents)];
+          csStr = (await Promise.all(streams.map(async (s) => {
+            if (!s) return '';
+            const raw = typeof s.getContents === 'function' ? s.getContents() : s.contents;
+            if (!raw) return '';
+            try {
+              const filter = s.dict && typeof s.dict.get === 'function' ? String(s.dict.get(PDFLib.PDFName.of('Filter')) || '') : '';
+              if (filter.includes('FlateDecode') && typeof DecompressionStream !== 'undefined') {
+                const ds = new DecompressionStream('deflate');
+                const decomp = await new Response(new Blob([raw]).stream().pipeThrough(ds)).arrayBuffer();
+                return new TextDecoder('latin1').decode(decomp);
+              }
+              return new TextDecoder('latin1').decode(raw);
+            } catch { return ''; }
+          }))).join('\n');
+        }
+        if (!csStr && typeof pages[1].getContentStream === 'function') {
+          csStr = pages[1].getContentStream().getContentsString();
+        }
+        const bezierCount = (csStr.match(/\sc\b/g) || []).length;
+        return {
+          ok: csStr.includes('/CS_CutContour CS') && csStr.includes('1 SCN') && bezierCount >= 4,
+          bezierCount
+        };
+      } finally {
+        window.triggerRealDownload = origDl;
+        State.cutContourEnabled = false;
+        State.contourMode = 'shape';
+        State.cutCornerRadius = 0;
+      }
+    });
+    record(
+      'Rounded Rect CutContour PDF',
+      roundedCutCheck.ok,
+      `bezierCurves=${roundedCutCheck.bezierCount ?? 0}`
+    );
+
     // 6. Console & page errors
     record(
       'Console & Runtime Errors',
