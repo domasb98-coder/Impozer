@@ -6037,14 +6037,24 @@ function drawImposedPage(ctx, x, y, w, h, pageNum, bleed, mmToPx, cellIndex = 0,
     ctx.lineWidth = 0.6;
     ctx.strokeRect(trimBoxX, trimBoxY, trimBoxW, trimBoxH);
 
-    ctx.fillStyle = 'rgba(9, 10, 15, 0.88)';
-    ctx.fillRect(trimBoxX, trimBoxY, Math.min(52, trimBoxW * 0.48), 14);
-    ctx.fillStyle = '#f59e0b';
-    ctx.font = 'bold 8px JetBrains Mono, monospace';
-    ctx.textAlign = 'left';
     const isSinglePageDup = (State.duplicatePages && State.mode !== 'manual' && (State.pdfPages?.length || 1) <= 1);
     const cellTag = isSinglePageDup ? (`${t('Item')} ${cellIndex + 1}`) : `P.${pageNum}`;
-    ctx.fillText(cellTag, trimBoxX + 4, trimBoxY + 10);
+    const showDims = (trimBoxW >= 64 && trimBoxH >= 24 && mmToPx > 0);
+    const fmtMm = (v) => Number(v.toFixed(2)).toString();
+    const labelText = showDims ? `${cellTag} · ${fmtMm(trimBoxW / mmToPx)}×${fmtMm(trimBoxH / mmToPx)} mm` : cellTag;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(trimBoxX, trimBoxY, trimBoxW, trimBoxH);
+    ctx.clip();
+    ctx.font = 'bold 8px JetBrains Mono, monospace';
+    const badgeW = Math.min(trimBoxW, Math.max(26, ctx.measureText(labelText).width + 8));
+    ctx.fillStyle = 'rgba(9, 10, 15, 0.88)';
+    ctx.fillRect(trimBoxX, trimBoxY, badgeW, 14);
+    ctx.fillStyle = '#f59e0b';
+    ctx.textAlign = 'left';
+    ctx.fillText(labelText, trimBoxX + 4, trimBoxY + 10);
+    ctx.restore();
     return;
   }
 
