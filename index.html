@@ -6251,7 +6251,9 @@ window.rotateSlot = function(slotIndex, degrees = 90) {
 
   renderCanvas();
   if (typeof showToast === 'function') {
-    showToast(`Puslapis #${slot.page || slotIndex + 1} pasuktas: ${slot.rotation}°`, 'info');
+    showToast(State.lang === 'en'
+      ? `Page #${slot.page || slotIndex + 1} rotated: ${slot.rotation}°`
+      : `Puslapis #${slot.page || slotIndex + 1} pasuktas: ${slot.rotation}°`, 'info');
   }
 };
 
@@ -9781,7 +9783,7 @@ function setupEventListeners() {
     const origW = State.originalPageWidth || (window.state && state.originalPageWidth);
     const origH = State.originalPageHeight || (window.state && state.originalPageHeight);
     if (!origW || !origH) {
-      if (typeof showToast === 'function') showToast('Pirmiausia įkelkite PDF failą', 'warning');
+      if (typeof showToast === 'function') showToast(State.lang === 'en' ? 'Please load a PDF file first' : 'Pirmiausia įkelkite PDF failą', 'warning');
       return;
     }
     State.sourcePageWidth = origW;
@@ -9813,7 +9815,9 @@ function setupEventListeners() {
     }
 
     if (typeof showToast === 'function') {
-      showToast(`Nustatytas originalus dydis: ${origW} × ${origH} mm`, 'info');
+      showToast(State.lang === 'en'
+        ? `Original size applied: ${origW} × ${origH} mm`
+        : `Nustatytas originalus dydis: ${origW} × ${origH} mm`, 'info');
     }
   });
 
@@ -10772,9 +10776,13 @@ function setupEventListeners() {
       ? ` [Δ${offsetX >= 0 ? '+' : ''}${offsetX},${offsetY >= 0 ? '+' : ''}${offsetY}mm]`
       : '';
     if (page !== null) {
-      showToast(`Langelis [${s.col + 1}×${s.row + 1}]: P.${page} (${rot}°)${offSummary}`);
+      showToast(State.lang === 'en'
+        ? `Slot [${s.col + 1}×${s.row + 1}]: P.${page} (${rot}°)${offSummary}`
+        : `Langelis [${s.col + 1}×${s.row + 1}]: P.${page} (${rot}°)${offSummary}`);
     } else {
-      showToast(`Langelis [${s.col + 1}×${s.row + 1}] nustatytas kaip tuščias`);
+      showToast(State.lang === 'en'
+        ? `Slot [${s.col + 1}×${s.row + 1}] set as empty`
+        : `Langelis [${s.col + 1}×${s.row + 1}] nustatytas kaip tuščias`);
     }
   };
 
@@ -12027,7 +12035,7 @@ window.downloadImpositionPDF = async function() {
   const selSpotEl = document.getElementById('selectSpotColorName');
   const spotColorName = (selSpotEl ? selSpotEl.value : State.cutSpotColorName) || 'CutContour';
   const exportCut = Boolean(State.cutContourEnabled || State.exportCutSheet);
-  const drawPlotterDots = Boolean(State.plotterMarks || exportCut);
+  const drawPlotterDots = Boolean(State.plotterMarks);
 
   const saveBtn = document.getElementById('btnSavePdf');
   const prevBtnHtml = saveBtn ? saveBtn.innerHTML : null;
