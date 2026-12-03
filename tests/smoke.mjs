@@ -589,17 +589,27 @@ async function run() {
       `normW=${lockCutCheck.normW}, normWAfter=${lockCutCheck.normWAfter}`
     );
 
-    // 5e. Match Sheet to File auto-artboard sizing check (even when checkbox is OFF)
+    // 5e. Match Sheet to File auto-artboard sizing check (large 435x435mm image + 2mm bleed, even when checkbox is OFF)
     const matchSheetCheck = await page.evaluate(() => {
       const chk = document.getElementById('checkMatchSheetToFile');
       if (chk) { chk.checked = false; chk.dispatchEvent(new Event('change')); }
       State.matchSheetToFile = false;
-      State.sourcePageWidth = 85;
-      State.sourcePageHeight = 55;
+      State.sheetPreset = 'SRA3';
+      State.sheetWidth = 320;
+      State.sheetHeight = 450;
+      State.sourcePageWidth = 435;
+      State.sourcePageHeight = 435;
       State.bleedMm = 2;
       document.getElementById('btnFitSheetToFile')?.click();
-      const ok = State.sheetPreset === 'custom' && State.sheetWidth === 89 && State.sheetHeight === 59 && State.cols === 1 && State.rows === 1;
-      return { ok, w: State.sheetWidth, h: State.sheetHeight };
+      const inpW = parseFloat(document.getElementById('inputSheetWidth')?.value || '0');
+      const inpH = parseFloat(document.getElementById('inputSheetHeight')?.value || '0');
+      const slot = (typeof window.getActiveSheetSlots === 'function' ? window.getActiveSheetSlots()[0] : null);
+      const ok = State.sheetPreset === 'custom' &&
+        State.sheetWidth === 439 && State.sheetHeight === 439 &&
+        inpW === 439 && inpH === 439 &&
+        State.cols === 1 && State.rows === 1 &&
+        Boolean(slot && slot.width <= 435.01 && slot.height <= 435.01);
+      return { ok, w: State.sheetWidth, h: State.sheetHeight, inpW, inpH };
     });
     record(
       'Match Sheet to File',

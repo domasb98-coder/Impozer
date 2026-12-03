@@ -10159,6 +10159,15 @@ function setupEventListeners() {
     State.sheetPreset = 'custom';
     State.sheetWidth = targetW;
     State.sheetHeight = targetH;
+    if (window.state) {
+      state.sheetPreset = 'custom';
+      state.sheetWidth = targetW;
+      state.sheetHeight = targetH;
+      if (state.sheet) {
+        state.sheet.width = targetW;
+        state.sheet.height = targetH;
+      }
+    }
     State.marginTop = 0;
     State.marginBottom = 0;
     State.marginSide = 0;
@@ -10177,8 +10186,9 @@ function setupEventListeners() {
 
     if (typeof recalculateImposition === 'function') recalculateImposition();
     if (typeof updateStatusBadge === 'function') updateStatusBadge();
-    if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
     if (typeof fitCanvasToScreen === 'function') fitCanvasToScreen();
+    else if (typeof window.fitSheet === 'function') window.fitSheet();
+    if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
     if (!silent && typeof showToast === 'function') {
       showToast(State.lang === 'en'
         ? `Sheet fitted to file: ${targetW} × ${targetH} mm`
@@ -10192,6 +10202,9 @@ function setupEventListeners() {
     chkMatchSheet.addEventListener('change', (e) => {
       State.matchSheetToFile = e.target.checked;
       try { localStorage.setItem('impozitor_match_sheet_to_file', String(State.matchSheetToFile)); } catch {}
+      if (State.matchSheetToFile && (State.sourcePageWidth > 0 || (State.pdfPages && State.pdfPages.length > 0))) {
+        window.fitSheetToFile(true);
+      }
     });
   }
   const btnFitSheet = document.getElementById('btnFitSheetToFile');
