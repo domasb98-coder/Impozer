@@ -4236,13 +4236,18 @@ function recalculateImposition() {
       const stepGutX = clipToGutter ? gutX : Math.max(gutX, 2 * effBleed);
       const stepGutY = clipToGutter ? gutY : Math.max(gutY, 2 * effBleed);
 
+      const packDeadline = (typeof performance !== 'undefined' ? performance.now() : Date.now()) + 60;
+      const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
       const runMaxRects = (items, heuristic) => {
+        if (items.length > 120 || nowMs() > packDeadline) return null;
         const binW = usableW + stepGutX;
         const binH = usableH + stepGutY;
         let freeRects = [{ x: 0, y: 0, w: binW, h: binH }];
         const placed = [];
 
         for (let i = 0; i < items.length; i++) {
+          if ((i & 7) === 0 && nowMs() > packDeadline) return null;
           const it = items[i];
           const w0 = it.baseW + stepGutX, h0 = it.baseH + stepGutY;
           const w1 = it.baseH + stepGutX, h1 = it.baseW + stepGutY;
@@ -4298,7 +4303,11 @@ function recalculateImposition() {
             if (uy > fr.y + 1e-4) nextFree.push({ x: fr.x, y: fr.y, w: fr.w, h: uy - fr.y });
             if (uy + uh < fr.y + fr.h - 1e-4) nextFree.push({ x: fr.x, y: uy + uh, w: fr.w, h: (fr.y + fr.h) - (uy + uh) });
           }
-          // Prune contained free rects
+          // Prune contained free rects (with hard cap to prevent O(N^2) explosion)
+          if (nextFree.length > 160) {
+            nextFree.sort((a, b) => (b.w * b.h) - (a.w * a.h));
+            nextFree.length = 160;
+          }
           freeRects = [];
           for (let a = 0; a < nextFree.length; a++) {
             const ra = nextFree[a];
@@ -4457,6 +4466,7 @@ function recalculateImposition() {
       let bestPlaced = null;
       let bestSets = 0;
       for (let k = 1; k <= maxPossibleSets; k++) {
+        if (k > 1 && nowMs() > packDeadline) break;
         const res = tryPackSetsOnOneSheet(k);
         if (res) { bestPlaced = res; bestSets = k; }
         else break;
