@@ -538,9 +538,16 @@ async function run() {
         const buf = await capturedBlob.arrayBuffer();
         const doc = await PDFLib.PDFDocument.load(buf);
         const pages = doc.getPages();
-        const bleedCanvas = window.buildAutoBleedCanvas(State.pageRenderCache[1], { top: 3, right: 3, bottom: 3, left: 3 }, 50, 50, false, 1);
+        const isAlpha = window.hasTransparentEdges(State.pageRenderCache[1], 1);
+        const bleedCanvas = window.buildAutoBleedCanvas(State.pageRenderCache[1], { top: 3, right: 3, bottom: 3, left: 3 }, 50, 50, isAlpha, 1);
+        let expandedPixels = 0;
+        if (bleedCanvas) {
+          const bctx = bleedCanvas.getContext('2d');
+          const d = bctx.getImageData(0, 0, bleedCanvas.width, bleedCanvas.height).data;
+          for (let i = 3; i < d.length; i += 4) if (d[i] > 10) expandedPixels++;
+        }
         return {
-          ok: State.bleedMm === 3 && pages.length === 1 && Boolean(bleedCanvas) && bleedCanvas.width > 400 && bleedCanvas.height > 400,
+          ok: isAlpha && State.bleedMm === 3 && pages.length === 1 && Boolean(bleedCanvas) && expandedPixels > 1000,
           pages: pages.length,
           bleedW: bleedCanvas ? bleedCanvas.width : 0
         };

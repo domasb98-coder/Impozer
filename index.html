@@ -6003,6 +6003,37 @@ function ensureVisibleSheetPagesRendered() {
   }
 }
 
+window.hasTransparentEdges = function(cachedImg, pageNum = 1) {
+  if (!cachedImg) return false;
+  const sw = cachedImg.naturalWidth || cachedImg.width || 0;
+  const sh = cachedImg.naturalHeight || cachedImg.height || 0;
+  if (!sw || !sh) return false;
+  if (!State._alphaEdgeCache) State._alphaEdgeCache = {};
+  const key = `${pageNum}_${sw}x${sh}`;
+  if (key in State._alphaEdgeCache) return State._alphaEdgeCache[key];
+
+  let hasAlpha = false;
+  try {
+    const c = document.createElement('canvas');
+    c.width = Math.min(64, sw);
+    c.height = Math.min(64, sh);
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    if (ctx) {
+      ctx.drawImage(cachedImg, 0, 0, c.width, c.height);
+      const d = ctx.getImageData(0, 0, c.width, c.height).data;
+      const cw = c.width, ch = c.height;
+      for (let x = 0; x < cw && !hasAlpha; x++) {
+        if (d[x * 4 + 3] < 245 || d[((ch - 1) * cw + x) * 4 + 3] < 245) hasAlpha = true;
+      }
+      for (let y = 0; y < ch && !hasAlpha; y++) {
+        if (d[(y * cw) * 4 + 3] < 245 || d[(y * cw + cw - 1) * 4 + 3] < 245) hasAlpha = true;
+      }
+    }
+  } catch {}
+  State._alphaEdgeCache[key] = hasAlpha;
+  return hasAlpha;
+};
+
 window.buildAutoBleedCanvas = function(cachedImg, bleedObj, trimWMm, trimHMm, isAlphaShape, pageNum = 1) {
   if (!cachedImg) return null;
   const sw = cachedImg.naturalWidth || cachedImg.width || 0;
@@ -6147,7 +6178,7 @@ function drawImposedPage(ctx, x, y, w, h, pageNum, bleed, mmToPx, cellIndex = 0,
       ctx.beginPath();
       ctx.rect(x - bLeft, y - bTop, w + bLeft + bRight, h + bTop + bBottom);
       ctx.clip();
-      const isAlphaShape = (State.cutContourEnabled && State.contourMode !== 'box');
+      const isAlphaShape = (State.contourMode !== 'box') && (State.cutContourEnabled || window.hasTransparentEdges(cachedImg, pageNum));
       const bleedCanvas = (State.autoBleed && typeof window.buildAutoBleedCanvas === 'function')
         ? window.buildAutoBleedCanvas(cachedImg, bleed, w / Math.max(0.01, mmToPx), h / Math.max(0.01, mmToPx), isAlphaShape, pageNum)
         : null;
@@ -12705,7 +12736,7 @@ window.downloadImpositionPDF = async function() {
               bottom: State.bleedAsymmetric ? (Number(State.bleedBottom) || 0) : bMm,
               left: State.bleedAsymmetric ? (Number(State.bleedLeft) || 0) : bMm
             };
-            const isAlphaShape = (State.cutContourEnabled && State.contourMode !== 'box');
+            const isAlphaShape = (State.contourMode !== 'box') && (State.cutContourEnabled || window.hasTransparentEdges(cachedImg, slot.page));
             const bleedCanvas = window.buildAutoBleedCanvas(cachedImg, bObj, slot.width, slot.height, isAlphaShape, slot.page);
             if (bleedCanvas) {
               const bKey = `bleed_${slot.page}_${bObj.top}_${bObj.right}_${bObj.bottom}_${bObj.left}_${isAlphaShape}`;
