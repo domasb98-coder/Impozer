@@ -471,6 +471,36 @@ async function run() {
     });
     record('Alpha Contour Holes & Islands', donutCheck.ok, `loops=${donutCheck.loops}`);
 
+    // 5a2. Off-center circle centroid alignment with high-DPI PNG + 3mm bleed (zero radial shrinkage)
+    const centroidCheck = await page.evaluate(() => {
+      // 1200x1200 px (~12 px/mm for 100x100 mm) to catch any pxPerMm clamping bug
+      const c = document.createElement('canvas');
+      c.width = 1200; c.height = 1200;
+      const cx = c.getContext('2d');
+      cx.fillStyle = '#ec4899';
+      cx.beginPath();
+      cx.arc(180, 180, 90, 0, Math.PI * 2); // centered at (15%, 15%) = (15mm, 15mm)
+      cx.fill();
+      const bleedCanvas = window.buildAutoBleedCanvas(c, { top: 3, right: 3, bottom: 3, left: 3 }, 100, 100, true, 99, true);
+      // Verify exact geometric ratio: 100mm + 6mm bleed at 12 px/mm = 1272x1272
+      const ratioOk = bleedCanvas && Math.abs(bleedCanvas.width - 1272) <= 2 && Math.abs(bleedCanvas.height - 1272) <= 2;
+      const pts = window.traceAlphaContour(c, { page: 99, offsetMm: 2, widthMm: 100, heightMm: 100 });
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      if (pts && pts.length > 0) {
+        for (const p of pts) {
+          const mx = p.x * 100, my = p.y * 100;
+          if (mx < minX) minX = mx;
+          if (mx > maxX) maxX = mx;
+          if (my < minY) minY = my;
+          if (my > maxY) maxY = my;
+        }
+      }
+      const cxMm = (minX + maxX) / 2, cyMm = (minY + maxY) / 2;
+      const errMm = Math.hypot(cxMm - 15, cyMm - 15);
+      return { ok: Boolean(ratioOk && pts && errMm < 0.3), errMm: +errMm.toFixed(3), bw: bleedCanvas?.width || 0 };
+    });
+    record('Off-Center Bleed & Contour Alignment', centroidCheck.ok, `err=${centroidCheck.errMm}mm, bleedW=${centroidCheck.bw}`);
+
     // 5b. Rounded rectangle CutContour PDF export check
     const roundedCutCheck = await page.evaluate(async () => {
       let capturedBlob = null;

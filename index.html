@@ -6059,11 +6059,12 @@ window.buildAutoBleedCanvas = function(cachedImg, bleedObj, trimWMm, trimHMm, is
   const cacheKey = `${pageNum}_${bT.toFixed(2)}_${bR.toFixed(2)}_${bB.toFixed(2)}_${bL.toFixed(2)}_${isAlphaShape ? 1 : 0}_${compositeOriginal ? 1 : 0}_${sw}x${sh}`;
   if (State._autoBleedCache[cacheKey]) return State._autoBleedCache[cacheKey];
 
-  const pxPerMm = Math.min(8, Math.max(2, sw / Math.max(1, trimWMm || 50)));
-  const bTopPx = Math.round(bT * pxPerMm);
-  const bRightPx = Math.round(bR * pxPerMm);
-  const bBottomPx = Math.round(bB * pxPerMm);
-  const bLeftPx = Math.round(bL * pxPerMm);
+  const pxPerMmX = sw / Math.max(0.1, trimWMm || 50);
+  const pxPerMmY = sh / Math.max(0.1, trimHMm || trimWMm || 50);
+  const bTopPx = Math.round(bT * pxPerMmY);
+  const bRightPx = Math.round(bR * pxPerMmX);
+  const bBottomPx = Math.round(bB * pxPerMmY);
+  const bLeftPx = Math.round(bL * pxPerMmX);
 
   const cw = sw + bLeftPx + bRightPx;
   const ch = sh + bTopPx + bBottomPx;
@@ -12074,10 +12075,10 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
       }
       if (deduped.length < 3) continue;
 
-      // Normalize back to [0..1] slot coordinates
+      // Normalize back to [0..1] slot coordinates (grid node x sits at pixel center x + 0.5)
       const normPts = deduped.map(p => ({
-        x: (p.x - pad) / w,
-        y: (p.y - pad) / h
+        x: (p.x + 0.5 - pad) / w,
+        y: (p.y + 0.5 - pad) / h
       }));
 
       // 6. Clamped smooth Cubic Bezier conversion (tension 0.25, handle <= 0.33 * segLen, sharp corner guard)
@@ -12934,8 +12935,11 @@ window.downloadImpositionPDF = async function() {
               bottom: State.bleedAsymmetric ? (Number(State.bleedBottom) || 0) : bMm,
               left: State.bleedAsymmetric ? (Number(State.bleedLeft) || 0) : bMm
             };
+            const isQuarterRot = (rot === 90 || rot === 270);
+            const srcTrimW = isQuarterRot ? slot.height : slot.width;
+            const srcTrimH = isQuarterRot ? slot.width : slot.height;
             const isAlphaShape = (State.contourMode !== 'box') && (State.cutContourEnabled || window.hasTransparentEdges(cachedImg, slot.page));
-            const bleedCanvas = window.buildAutoBleedCanvas(cachedImg, bObj, slot.width, slot.height, isAlphaShape, slot.page, isAlphaShape);
+            const bleedCanvas = window.buildAutoBleedCanvas(cachedImg, bObj, srcTrimW, srcTrimH, isAlphaShape, slot.page, isAlphaShape);
             if (bleedCanvas) {
               const bKey = `bleed_${slot.page}_${bObj.top}_${bObj.right}_${bObj.bottom}_${bObj.left}_${isAlphaShape ? 1 : 0}`;
               let bleedPng = embeddedImagesCache.get(bKey);
