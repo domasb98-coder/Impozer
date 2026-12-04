@@ -4326,6 +4326,77 @@ function recalculateImposition() {
         return placed;
       };
 
+      const runGroupedRowPack = (rawItems) => {
+        // Group items by rotation-equivalent dimensions (largest area group first)
+        const groupsMap = new Map();
+        for (let i = 0; i < rawItems.length; i++) {
+          const it = rawItems[i];
+          const mn = Math.round(Math.min(it.baseW, it.baseH) * 10);
+          const mx = Math.round(Math.max(it.baseW, it.baseH) * 10);
+          const key = `${mn}x${mx}`;
+          if (!groupsMap.has(key)) groupsMap.set(key, { area: it.baseW * it.baseH, items: [] });
+          groupsMap.get(key).items.push(it);
+        }
+        const groups = Array.from(groupsMap.values()).sort((a, b) => b.area - a.area);
+
+        const placed = [];
+        let cx = safeL, cy = safeT, rowH = 0;
+
+        for (let g = 0; g < groups.length; g++) {
+          const grp = groups[g].items;
+          const sample = grp[0];
+          const wA = Math.max(sample.baseW, sample.baseH), hA = Math.min(sample.baseW, sample.baseH); // landscape
+          const wB = hA, hB = wA; // portrait
+          const fitA = (wA <= usableW + 0.01 && hA <= usableH + 0.01) ? Math.max(1, Math.floor((usableW + stepGutX + 0.01) / (wA + stepGutX))) : 0;
+          const fitB = (wB <= usableW + 0.01 && hB <= usableH + 0.01) ? Math.max(1, Math.floor((usableW + stepGutX + 0.01) / (wB + stepGutX))) : 0;
+          if (fitA === 0 && fitB === 0) return null;
+
+          const rowsA = fitA > 0 ? Math.ceil(grp.length / fitA) : Infinity;
+          const rowsB = fitB > 0 ? Math.ceil(grp.length / fitB) : Infinity;
+          const totalHA = rowsA < Infinity ? (rowsA * hA + Math.max(0, rowsA - 1) * stepGutY) : Infinity;
+          const totalHB = rowsB < Infinity ? (rowsB * hB + Math.max(0, rowsB - 1) * stepGutY) : Infinity;
+          const useLandscape = totalHA <= totalHB;
+          const targetW = useLandscape ? wA : wB;
+          const targetH = useLandscape ? hA : hB;
+
+          for (let i = 0; i < grp.length; i++) {
+            const it = grp[i];
+            const needsRot90 = (Math.abs(it.baseW - targetW) > 0.1);
+            const rot = needsRot90 ? ((it.rot0 + 90) % 360) : it.rot0;
+            const sw = needsRot90 ? it.baseH : it.baseW;
+            const sh = needsRot90 ? it.baseW : it.baseH;
+
+            // Start a new guillotine row if item doesn't fit horizontally or differs greatly in height from current row
+            if (cx > safeL && (cx + sw > sheetW - safeR + 0.01 || (rowH > 0 && Math.abs(sh - rowH) > 15))) {
+              cx = safeL;
+              cy += rowH + stepGutY;
+              rowH = 0;
+            }
+            if (cx + sw > sheetW - safeR + 0.01 || cy + sh > sheetH - safeB + 0.01) {
+              return null;
+            }
+            placed.push({ front: it.front, back: it.back, rot, slotW: sw, slotH: sh, x: cx, y: cy });
+            cx += sw + stepGutX;
+            if (sh > rowH) rowH = sh;
+          }
+        }
+
+        // Strict pairwise AABB overlap + printable bounds guard
+        for (let i = 0; i < placed.length; i++) {
+          const a = placed[i];
+          if (a.x < safeL - 0.05 || a.y < safeT - 0.05 || a.x + a.slotW > sheetW - safeR + 0.05 || a.y + a.slotH > sheetH - safeB + 0.05) {
+            return null;
+          }
+          for (let j = i + 1; j < placed.length; j++) {
+            const b = placed[j];
+            if (a.x < b.x + b.slotW - 0.05 && a.x + a.slotW > b.x + 0.05 && a.y < b.y + b.slotH - 0.05 && a.y + a.slotH > b.y + 0.05) {
+              return null;
+            }
+          }
+        }
+        return placed;
+      };
+
       const tryPackSetsOnOneSheet = (numSets) => {
         const rawItems = [];
         for (let rep = 0; rep < numSets; rep++) {
@@ -4344,6 +4415,10 @@ function recalculateImposition() {
             });
           }
         }
+        // Prefer clean guillotine-cuttable grouped rows whenever they fit numSets
+        const groupedRes = runGroupedRowPack(rawItems);
+        if (groupedRes) return groupedRes;
+
         const sorters = [
           (a, b) => (Math.max(b.baseW, b.baseH) - Math.max(a.baseW, a.baseH)) || (b.baseW * b.baseH - a.baseW * a.baseH),
           (a, b) => (b.baseW * b.baseH - a.baseW * a.baseH) || (Math.max(b.baseW, b.baseH) - Math.max(a.baseW, a.baseH)),
@@ -4980,8 +5055,11 @@ function updateStatusBadge() {
 function updateLayoutGridCopiesBadge() {
   const badge = document.getElementById('layoutGridCopiesBadge');
   if (!badge) return;
+  const isRepeatSetMixed = (State.mode === 'repeat_set' || State.impositionMode === 'repeat_set') && State.hasMixedSizes && (Number(State._repeatSetItems) > 0);
   const hasComb = Boolean(State.combinationLayout && State.combinationLayout.secondary && State.combinationLayout.secondary.count > 0);
-  const perSheet = hasComb ? State.combinationLayout.totalYield : (Math.max(1, Number(State.cols) || 1) * Math.max(1, Number(State.rows) || 1));
+  const perSheet = isRepeatSetMixed
+    ? Number(State._repeatSetItems)
+    : (hasComb ? State.combinationLayout.totalYield : (Math.max(1, Number(State.cols) || 1) * Math.max(1, Number(State.rows) || 1)));
   const sheetCount = Math.max(1, Number(State.totalSheets) || 1);
   const total = perSheet * sheetCount;
   const isEn = State.lang === 'en';
@@ -4996,11 +5074,13 @@ function updateModeStatusBadge() {
   const state = (typeof State !== 'undefined') ? State : window.state;
   const mode = state.impositionMode || state.mode || 'step_repeat';
   const badge = document.getElementById('statusModeLabel') || Array.from(document.querySelectorAll('span, div')).find(el => 
-    el.textContent.includes('MANUAL') || el.textContent.includes('STEP & REPEAT') || el.textContent.includes('SEQUENTIAL')
+    el.textContent.includes('MANUAL') || el.textContent.includes('STEP & REPEAT') || el.textContent.includes('SEQUENTIAL') || el.textContent.includes('REPEAT SET')
   );
   if (badge) {
     if (mode === 'manual') {
       badge.innerHTML = '🗂️ <span class="text-amber-500 font-bold">MANUAL (CLICK CELL)</span>';
+    } else if (mode === 'repeat_set') {
+      badge.innerHTML = '🧩 <span class="text-emerald-400 font-bold">REPEAT SET</span>';
     } else if (mode === 'sequential' || mode === 'n_up') {
       badge.innerHTML = '🔢 <span class="text-sky-400 font-bold">SEQUENTIAL</span>';
     } else {
@@ -5044,9 +5124,16 @@ function updateSheetNavigationUI() {
   updateModeStatusBadge();
   updateLayoutGridCopiesBadge();
   if (UI.statusGridLabel) {
+    const isRepeatSetMixed = (State.mode === 'repeat_set' || State.impositionMode === 'repeat_set') && State.hasMixedSizes && (Number(State._repeatSetItems) > 0);
     const hasComb = Boolean(State.combinationLayout && State.combinationLayout.secondary && State.combinationLayout.secondary.count > 0);
     const totalCells = hasComb ? State.combinationLayout.totalYield : (State.cols * State.rows);
-    if (hasComb) {
+    if (isRepeatSetMixed) {
+      const sets = Number(State._repeatSetFullSets) || 1;
+      const items = Number(State._repeatSetItems) || 0;
+      UI.statusGridLabel.textContent = isLt
+        ? `${items} vnt. (${sets} rink.)`
+        : `${items} items (${sets} sets)`;
+    } else if (hasComb) {
       const prim = State.combinationLayout.primary;
       const sec = State.combinationLayout.secondary;
       UI.statusGridLabel.textContent = isLt

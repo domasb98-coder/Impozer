@@ -724,7 +724,7 @@ async function run() {
         }
         return true;
       };
-      // A) 4-page mixed-size PDF (90x50, 50x90, 105x148, 85x55) on SRA3 (320x450) with bleed=2mm, gutter=2mm, OPOS marks ON
+      // A) 4-page mixed-size PDF (90x50, 50x90, 105x148, 85x55) on SRA3 (320x450) with 5mm margins, 2mm bleed/gutter, OPOS OFF -> must pack 4 full sets (16 items)
       const docM = await PDFLib.PDFDocument.create();
       docM.addPage([90 * mmToPt, 50 * mmToPt]);
       docM.addPage([50 * mmToPt, 90 * mmToPt]);
@@ -734,16 +734,23 @@ async function run() {
       await window.handleFileUpload([fileM]);
       document.getElementById('importCropModal')?.classList.add('hidden');
       State.sheetPreset = 'SRA3'; State.sheetWidth = 320; State.sheetHeight = 450;
+      State.marginTop = 5; State.marginBottom = 5; State.marginSide = 5; State.marginLeft = 5; State.marginRight = 5;
+      if (State.margins) { State.margins.top = 5; State.margins.bottom = 5; State.margins.left = 5; State.margins.right = 5; }
       State.bleedMm = 2; State.bleedArtwork = true; State.gutterX = 2; State.gutterY = 2;
-      State.plotterMarks = true;
+      const gXEl = document.getElementById('gutterX'); if (gXEl) gXEl.value = '2';
+      const gYEl = document.getElementById('gutterY'); if (gYEl) gYEl.value = '2';
+      const mTEl = document.getElementById('inputMarginTop'); if (mTEl) mTEl.value = '5';
+      const mSEl = document.getElementById('inputMarginSide'); if (mSEl) mSEl.value = '5';
+      State.plotterMarks = false;
       State.mode = 'repeat_set'; State.impositionMode = 'repeat_set';
       if (window.state) { state.mode = 'repeat_set'; state.impositionMode = 'repeat_set'; }
       const selMode = document.getElementById('impositionMode');
       if (selMode) selMode.value = 'repeat_set';
       document.getElementById('btnAutoFitMax')?.click();
       const mixedSlots = typeof window.getActiveSheetSlots === 'function' ? window.getActiveSheetSlots() : [];
-      const inBounds = mixedSlots.every(s => s.x >= 0 && s.y >= 0 && s.x + s.width <= 320.05 && s.y + s.height <= 450.05);
-      const mixedOk = mixedSlots.length >= 4 && mixedSlots.length % 4 === 0 && checkNoOverlap(mixedSlots) && inBounds;
+      const inBounds = mixedSlots.every(s => s.x >= 4.95 && s.y >= 4.95 && s.x + s.width <= 315.05 && s.y + s.height <= 445.05);
+      const statusModeText = document.getElementById('statusModeLabel')?.textContent || '';
+      const mixedOk = mixedSlots.length === 16 && checkNoOverlap(mixedSlots) && inBounds && statusModeText.includes('REPEAT SET');
 
       // C) Opaque solid rect at offset=0 -> exact 4-corner rect (zero distortion)
       const rc = document.createElement('canvas');
