@@ -6585,6 +6585,37 @@ window.buildAutoBleedCanvas = function(cachedImg, bleedObj, trimWMm, trimHMm, is
             if (solidMask[i] === 1 && !visBg[i]) remFg++;
           }
           if (remFg > 0 && remFg < esw * esh * 0.98) {
+            // Dilate exterior white-box mask inward by 2px (8-connected) to strip 1-2px anti-aliased
+            // light-gray transition fringe pixels before EDT seeding & overlay compositing.
+            let finalBg = visBg;
+            for (let pass = 0; pass < 2; pass++) {
+              const nextBg = new Uint8Array(finalBg);
+              let nextFg = 0;
+              for (let y = 0; y < eh; y++) {
+                const row = y * ew;
+                for (let x = 0; x < ew; x++) {
+                  const idx = row + x;
+                  if (finalBg[idx]) continue;
+                  if (
+                    (x > 0 && finalBg[idx - 1]) ||
+                    (x < ew - 1 && finalBg[idx + 1]) ||
+                    (y > 0 && finalBg[idx - ew]) ||
+                    (y < eh - 1 && finalBg[idx + ew]) ||
+                    (x > 0 && y > 0 && finalBg[idx - ew - 1]) ||
+                    (x < ew - 1 && y > 0 && finalBg[idx - ew + 1]) ||
+                    (x > 0 && y < eh - 1 && finalBg[idx + ew - 1]) ||
+                    (x < ew - 1 && y < eh - 1 && finalBg[idx + ew + 1])
+                  ) {
+                    nextBg[idx] = 1;
+                  } else if (solidMask[idx] === 1) {
+                    nextFg++;
+                  }
+                }
+              }
+              if (nextFg === 0) break;
+              finalBg = nextBg;
+              remFg = nextFg;
+            }
             strippedWhiteBg = true;
             solidCount = remFg;
             const stripCanvas = document.createElement('canvas');
@@ -6595,7 +6626,7 @@ window.buildAutoBleedCanvas = function(cachedImg, bleedObj, trimWMm, trimHMm, is
               const stripImg = stCtx.createImageData(ew, eh);
               stripImg.data.set(px);
               for (let i = 0; i < nPx; i++) {
-                if (visBg[i]) {
+                if (finalBg[i]) {
                   solidMask[i] = 0;
                   stripImg.data[i * 4 + 3] = 0;
                 }
@@ -6603,7 +6634,7 @@ window.buildAutoBleedCanvas = function(cachedImg, bleedObj, trimWMm, trimHMm, is
               stCtx.putImageData(stripImg, 0, 0);
               strippedOverlayCanvas = stripCanvas;
             } else {
-              for (let i = 0; i < nPx; i++) { if (visBg[i]) solidMask[i] = 0; }
+              for (let i = 0; i < nPx; i++) { if (finalBg[i]) solidMask[i] = 0; }
             }
           }
         }
@@ -6754,11 +6785,11 @@ window.buildAutoBleedCanvas = function(cachedImg, bleedObj, trimWMm, trimHMm, is
           }
         }
 
-        // Compensate +1px for the 1px inward erosion so outward bleed reaches exact bleedPx (+ contourOffsetMm for white-box traps)
+        // Compensate +1px for 1px inward seed erosion (+2px for white-box mask inward dilation) so outward bleed reaches exact bleedPx (+ contourOffsetMm)
         const extraCutOffPx = (strippedWhiteBg && (Number(State.cutOffsetMm) || 0) > 0)
           ? ((Number(State.cutOffsetMm) || 0) * Math.max(pxPerMmX, pxPerMmY) * edtScale)
           : 0;
-        const bleedPx = Math.max(1, Math.max(bTopPx, bRightPx, bBottomPx, bLeftPx) * edtScale) + extraCutOffPx + 1.0;
+        const bleedPx = Math.max(1, Math.max(bTopPx, bRightPx, bBottomPx, bLeftPx) * edtScale) + extraCutOffPx + (strippedWhiteBg ? 3.0 : 1.0);
         const outImg = wctx.createImageData(ew, eh);
         const outPx = outImg.data;
         for (let i = 0; i < nPx; i++) {

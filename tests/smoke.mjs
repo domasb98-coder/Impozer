@@ -932,6 +932,20 @@ async function run() {
       const pShape = bctx.getImageData(bcx + sampleDistPx, bcy, 1, 1).data;
       const shapeIsBlackBleed = pShape[0] < 40 && pShape[1] < 40 && pShape[2] < 40 && pShape[3] > 240;
 
+      // Seam check: scan pixels right ON the original boundary (0px to +1mm outside, at 0° & 45° anti-aliased edge)
+      const edgeStartPx = Math.floor((23.0 / (wMm + bleedMm * 2)) * bcShape.width);
+      const edgeEndPx = Math.ceil((24.5 / (wMm + bleedMm * 2)) * bcShape.width);
+      let maxCanvasEdgeLuma = 0;
+      for (const ang of [0, Math.PI / 4, Math.PI / 2]) {
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        for (let r = edgeStartPx; r <= edgeEndPx; r++) {
+          const d = bctx.getImageData(Math.round(bcx + r * ca), Math.round(bcy + r * sa), 1, 1).data;
+          const luma = 0.299 * d[0] + 0.587 * d[1] + 0.114 * d[2];
+          if (luma > maxCanvasEdgeLuma) maxCanvasEdgeLuma = luma;
+        }
+      }
+      const noCanvasHalo = maxCanvasEdgeLuma < 80;
+
       // Safety guard: box mode must NOT strip white background
       State.contourMode = 'box';
       const bcBox = window.buildAutoBleedCanvas(c, bleedEdges, wMm, hMm, false, 778, true);
@@ -993,6 +1007,7 @@ async function run() {
 
       let pdfIsBlackBleed = false;
       let pdfSample = null;
+      let maxPdfEdgeLuma = 999;
       if (embeddedPngs.length > 0) {
         const pngBlob = new Blob([embeddedPngs[0]], { type: 'image/png' });
         const bmp = await createImageBitmap(pngBlob);
@@ -1006,17 +1021,30 @@ async function run() {
         const px = pctx.getImageData(pcx + pDist, pcy, 1, 1).data;
         pdfSample = [px[0], px[1], px[2], px[3]];
         pdfIsBlackBleed = px[0] < 40 && px[1] < 40 && px[2] < 40 && px[3] > 240;
+        const pStart = Math.floor((23.0 / (wMm + bleedMm * 2)) * pc.width);
+        const pEnd = Math.ceil((24.5 / (wMm + bleedMm * 2)) * pc.width);
+        maxPdfEdgeLuma = 0;
+        for (const ang of [0, Math.PI / 4, Math.PI / 2]) {
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          for (let r = pStart; r <= pEnd; r++) {
+            const d = pctx.getImageData(Math.round(pcx + r * ca), Math.round(pcy + r * sa), 1, 1).data;
+            const luma = 0.299 * d[0] + 0.587 * d[1] + 0.114 * d[2];
+            if (luma > maxPdfEdgeLuma) maxPdfEdgeLuma = luma;
+          }
+        }
       }
 
       return {
-        ok: shapeIsBlackBleed && boxStaysWhite && !!capturedBlob && pdfIsBlackBleed && drawPageCalls === 0,
+        ok: shapeIsBlackBleed && noCanvasHalo && boxStaysWhite && !!capturedBlob && pdfIsBlackBleed && maxPdfEdgeLuma < 80 && drawPageCalls === 0,
         shapeRgb: [pShape[0], pShape[1], pShape[2]],
         boxRgb: [pBox[0], pBox[1], pBox[2]],
         pdfSample,
+        maxCanvasEdgeLuma: +maxCanvasEdgeLuma.toFixed(1),
+        maxPdfEdgeLuma: +maxPdfEdgeLuma.toFixed(1),
         drawPageCalls
       };
     });
-    record('White-Box Trap EDT Auto-Bleed', whiteBoxBleedCheck.ok, `shapeRgb=${JSON.stringify(whiteBoxBleedCheck.shapeRgb)}, boxRgb=${JSON.stringify(whiteBoxBleedCheck.boxRgb)}, pdfSample=${JSON.stringify(whiteBoxBleedCheck.pdfSample)}, drawPageCalls=${whiteBoxBleedCheck.drawPageCalls}`);
+    record('White-Box Trap EDT Auto-Bleed', whiteBoxBleedCheck.ok, `shapeRgb=${JSON.stringify(whiteBoxBleedCheck.shapeRgb)}, boxRgb=${JSON.stringify(whiteBoxBleedCheck.boxRgb)}, pdfSample=${JSON.stringify(whiteBoxBleedCheck.pdfSample)}, edgeLuma=${whiteBoxBleedCheck.maxCanvasEdgeLuma}/${whiteBoxBleedCheck.maxPdfEdgeLuma}, drawPageCalls=${whiteBoxBleedCheck.drawPageCalls}`);
 
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
