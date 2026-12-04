@@ -4351,6 +4351,9 @@ function recalculateImposition() {
           groupsMap.get(key).items.push(it);
         }
         const groups = Array.from(groupsMap.values()).sort((a, b) => b.area - a.area);
+        groups.forEach(g => {
+          g.items.sort((a, b) => ((a.front?.pageNumber || 0) - (b.front?.pageNumber || 0)) || (a.origIdx - b.origIdx));
+        });
 
         const tryRowStrategy = (orientMode) => {
           const placed = [];
@@ -12802,12 +12805,42 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
         drawSeg(cutX, bottomStartY, cutX, bottomStartY + cropLength);
       });
     } else {
-      // Mixed-size Guillotine Cuts: outer top/bottom margin ticks for all unique X cut lines (zero artwork collision)
-      const allUniqueX = dedupeCoords(strips.flatMap(st => st.xEdges), 0.2);
-      allUniqueX.forEach(cutX => {
+      // Mixed-size Guillotine Cuts + Per-Strip Crop Marks:
+      // 1. Top outer margin: ONLY topmost row's vertical X cut lines (no barcode clutter)
+      const topRowX = dedupeCoords(strips[0]?.xEdges || [blockMinX, blockMaxX], 0.1);
+      topRowX.forEach(cutX => {
         drawSeg(cutX, topStartY, cutX, topStartY - cropLength);
+      });
+      // 2. Bottom outer margin: ONLY bottommost row's vertical X cut lines
+      const botRowX = dedupeCoords(strips[strips.length - 1]?.xEdges || [blockMinX, blockMaxX], 0.1);
+      botRowX.forEach(cutX => {
         drawSeg(cutX, bottomStartY, cutX, bottomStartY + cropLength);
       });
+      // 3. Inner strip edges: clipped per-item vertical trim ticks that fit strictly inside the strip gutter (never overlapping artwork)
+      for (let si = 0; si < strips.length; si++) {
+        const st = strips[si];
+        const stX = dedupeCoords(st.xEdges, 0.1);
+        if (si > 0) {
+          const gapAbove = Math.max(0, st.minY - strips[si - 1].maxY);
+          const halfGap = gapAbove * 0.48;
+          if (halfGap >= 0.4) {
+            const tLen = Math.min(cropLength, Math.max(0.4, halfGap - Math.min(cropOffset, halfGap * 0.35)));
+            const tOff = Math.max(0.15, halfGap - tLen);
+            const yStart = st.minY - tOff;
+            stX.forEach(cutX => drawSeg(cutX, yStart, cutX, yStart - tLen, 0.25));
+          }
+        }
+        if (si < strips.length - 1) {
+          const gapBelow = Math.max(0, strips[si + 1].minY - st.maxY);
+          const halfGap = gapBelow * 0.48;
+          if (halfGap >= 0.4) {
+            const tLen = Math.min(cropLength, Math.max(0.4, halfGap - Math.min(cropOffset, halfGap * 0.35)));
+            const tOff = Math.max(0.15, halfGap - tLen);
+            const yStart = st.maxY + tOff;
+            stX.forEach(cutX => drawSeg(cutX, yStart, cutX, yStart + tLen, 0.25));
+          }
+        }
+      }
     }
   }, null, 'drawCropMarks');
 };
