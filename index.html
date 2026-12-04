@@ -4352,62 +4352,70 @@ function recalculateImposition() {
         }
         const groups = Array.from(groupsMap.values()).sort((a, b) => b.area - a.area);
 
-        const placed = [];
-        let cx = safeL, cy = safeT, rowH = 0;
+        const tryRowStrategy = (orientMode) => {
+          const placed = [];
+          let cx = safeL, cy = safeT, rowH = 0;
 
-        for (let g = 0; g < groups.length; g++) {
-          const grp = groups[g].items;
-          const sample = grp[0];
-          const wA = Math.max(sample.baseW, sample.baseH), hA = Math.min(sample.baseW, sample.baseH); // landscape
-          const wB = hA, hB = wA; // portrait
-          const fitA = (wA <= usableW + 0.01 && hA <= usableH + 0.01) ? Math.max(1, Math.floor((usableW + stepGutX + 0.01) / (wA + stepGutX))) : 0;
-          const fitB = (wB <= usableW + 0.01 && hB <= usableH + 0.01) ? Math.max(1, Math.floor((usableW + stepGutX + 0.01) / (wB + stepGutX))) : 0;
-          if (fitA === 0 && fitB === 0) return null;
+          for (let g = 0; g < groups.length; g++) {
+            const grp = groups[g].items;
+            const sample = grp[0];
+            const wA = Math.max(sample.baseW, sample.baseH), hA = Math.min(sample.baseW, sample.baseH); // landscape
+            const wB = hA, hB = wA; // portrait
+            const fitA = (wA <= usableW + 0.01 && hA <= usableH + 0.01) ? Math.max(1, Math.floor((usableW + stepGutX + 0.01) / (wA + stepGutX))) : 0;
+            const fitB = (wB <= usableW + 0.01 && hB <= usableH + 0.01) ? Math.max(1, Math.floor((usableW + stepGutX + 0.01) / (wB + stepGutX))) : 0;
+            if (fitA === 0 && fitB === 0) return null;
 
-          const rowsA = fitA > 0 ? Math.ceil(grp.length / fitA) : Infinity;
-          const rowsB = fitB > 0 ? Math.ceil(grp.length / fitB) : Infinity;
-          const totalHA = rowsA < Infinity ? (rowsA * hA + Math.max(0, rowsA - 1) * stepGutY) : Infinity;
-          const totalHB = rowsB < Infinity ? (rowsB * hB + Math.max(0, rowsB - 1) * stepGutY) : Infinity;
-          const useLandscape = totalHA <= totalHB;
-          const targetW = useLandscape ? wA : wB;
-          const targetH = useLandscape ? hA : hB;
-
-          for (let i = 0; i < grp.length; i++) {
-            const it = grp[i];
-            const needsRot90 = (Math.abs(it.baseW - targetW) > 0.1);
-            const rot = needsRot90 ? ((it.rot0 + 90) % 360) : it.rot0;
-            const sw = needsRot90 ? it.baseH : it.baseW;
-            const sh = needsRot90 ? it.baseW : it.baseH;
-
-            // Start a new guillotine row if item doesn't fit horizontally or differs greatly in height from current row
-            if (cx > safeL && (cx + sw > sheetW - safeR + 0.01 || (rowH > 0 && Math.abs(sh - rowH) > 15))) {
-              cx = safeL;
-              cy += rowH + stepGutY;
-              rowH = 0;
+            let useLandscape = true;
+            if (orientMode === 'landscape') {
+              useLandscape = fitA > 0;
+            } else if (orientMode === 'portrait') {
+              useLandscape = fitB === 0;
+            } else {
+              const rowsA = fitA > 0 ? Math.ceil(grp.length / fitA) : Infinity;
+              const rowsB = fitB > 0 ? Math.ceil(grp.length / fitB) : Infinity;
+              const totalHA = rowsA < Infinity ? (rowsA * hA + Math.max(0, rowsA - 1) * stepGutY) : Infinity;
+              const totalHB = rowsB < Infinity ? (rowsB * hB + Math.max(0, rowsB - 1) * stepGutY) : Infinity;
+              useLandscape = totalHA <= totalHB;
             }
-            if (cx + sw > sheetW - safeR + 0.01 || cy + sh > sheetH - safeB + 0.01) {
+            const targetW = useLandscape ? wA : wB;
+
+            for (let i = 0; i < grp.length; i++) {
+              const it = grp[i];
+              const needsRot90 = (Math.abs(it.baseW - targetW) > 0.1);
+              const rot = needsRot90 ? ((it.rot0 + 90) % 360) : it.rot0;
+              const sw = needsRot90 ? it.baseH : it.baseW;
+              const sh = needsRot90 ? it.baseW : it.baseH;
+
+              if (cx > safeL && (cx + sw > sheetW - safeR + 0.01 || (rowH > 0 && Math.abs(sh - rowH) > 15))) {
+                cx = safeL;
+                cy += rowH + stepGutY;
+                rowH = 0;
+              }
+              if (cx + sw > sheetW - safeR + 0.01 || cy + sh > sheetH - safeB + 0.01) {
+                return null;
+              }
+              placed.push({ front: it.front, back: it.back, rot, slotW: sw, slotH: sh, x: cx, y: cy });
+              cx += sw + stepGutX;
+              if (sh > rowH) rowH = sh;
+            }
+          }
+
+          for (let i = 0; i < placed.length; i++) {
+            const a = placed[i];
+            if (a.x < safeL - 0.05 || a.y < safeT - 0.05 || a.x + a.slotW > sheetW - safeR + 0.05 || a.y + a.slotH > sheetH - safeB + 0.05) {
               return null;
             }
-            placed.push({ front: it.front, back: it.back, rot, slotW: sw, slotH: sh, x: cx, y: cy });
-            cx += sw + stepGutX;
-            if (sh > rowH) rowH = sh;
-          }
-        }
-
-        // Strict pairwise AABB overlap + printable bounds guard
-        for (let i = 0; i < placed.length; i++) {
-          const a = placed[i];
-          if (a.x < safeL - 0.05 || a.y < safeT - 0.05 || a.x + a.slotW > sheetW - safeR + 0.05 || a.y + a.slotH > sheetH - safeB + 0.05) {
-            return null;
-          }
-          for (let j = i + 1; j < placed.length; j++) {
-            const b = placed[j];
-            if (a.x < b.x + b.slotW - 0.05 && a.x + a.slotW > b.x + 0.05 && a.y < b.y + b.slotH - 0.05 && a.y + a.slotH > b.y + 0.05) {
-              return null;
+            for (let j = i + 1; j < placed.length; j++) {
+              const b = placed[j];
+              if (a.x < b.x + b.slotW - 0.05 && a.x + a.slotW > b.x + 0.05 && a.y < b.y + b.slotH - 0.05 && a.y + a.slotH > b.y + 0.05) {
+                return null;
+              }
             }
           }
-        }
-        return placed;
+          return placed;
+        };
+
+        return tryRowStrategy('landscape') || tryRowStrategy('greedy') || tryRowStrategy('portrait');
       };
 
       const tryPackSetsOnOneSheet = (numSets) => {
@@ -5467,10 +5475,24 @@ function drawRegistrationTargets(ctx, sx, sy, sw, sh, mmToPx) {
 }
 
 function drawCmykColorBars(ctx, sx, sy, sw, sh, mmToPx) {
-  const patchSize = 3.5 * mmToPx;
+  const patchMm = 3.5;
+  const patchSize = patchMm * mmToPx;
   const colors = ['#00ffff', '#ff00ff', '#ffff00', '#000000', '#707070', '#b0b0b0', '#0077ff', '#ff0077'];
-  const startX = sx + 15 * mmToPx;
-  const startY = sy + sh - 6 * mmToPx;
+  const barW = colors.length * patchSize;
+  const activeSlots = (typeof window.getActiveSheetSlots === 'function' ? window.getActiveSheetSlots() : []).filter(s => s && !s.deleted);
+  const sheetH = Number(State.sheetHeight) || 450;
+  let barY_mm = sheetH - patchMm - 1.5;
+  if (activeSlots.length > 0) {
+    const maxY = Math.max(...activeSlots.map(s => (Number(s.y) || 0) + (Number(s.height) || 0)));
+    const minY = Math.min(...activeSlots.map(s => Number(s.y) || 0));
+    if (sheetH - maxY >= patchMm + 2) {
+      barY_mm = Math.min(sheetH - patchMm - 1, maxY + 1.5);
+    } else if (minY >= patchMm + 2) {
+      barY_mm = Math.max(1, minY - patchMm - 1.5);
+    }
+  }
+  const startX = sx + Math.max(4 * mmToPx, (sw - barW) / 2);
+  const startY = sy + barY_mm * mmToPx;
   colors.forEach((col, idx) => {
     ctx.fillStyle = col;
     ctx.fillRect(startX + idx * patchSize, startY, patchSize, patchSize);
@@ -12720,11 +12742,9 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
       st.xEdges.every((vx, i) => Math.abs(vx - strips[0].xEdges[i]) <= 0.2)
     );
 
-    const isMinimal = !allStripsShareSameX
-      ? false
-      : (chkMinimal
-          ? (Boolean(chkMinimal.checked) && !(chkGuillotine && chkGuillotine.checked))
-          : Boolean(state.marksMinimal && !state.marksEachItem && !state.individualMarks));
+    const isMinimal = chkMinimal
+      ? (Boolean(chkMinimal.checked) && !(chkGuillotine && chkGuillotine.checked))
+      : Boolean(state.marksMinimal && !state.marksEachItem && !state.individualMarks);
 
     const weightPt = Number(State.cropWeight) || 0.25;
 
@@ -12772,7 +12792,7 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
       drawSeg(rightStartX, cutY, rightStartX + cropLength, cutY);
     });
 
-    if (allStripsShareSameX) {
+    if (isMinimal || allStripsShareSameX) {
       const uniqueX = isMinimal
         ? dedupeCoords([blockMinX, blockMaxX], 0.2)
         : (strips[0]?.xEdges || dedupeCoords([blockMinX, blockMaxX], 0.2));
@@ -12782,17 +12802,11 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
         drawSeg(cutX, bottomStartY, cutX, bottomStartY + cropLength);
       });
     } else {
-      // Mixed-size strips: per-strip vertical ticks (3mm length, 1mm offset outside strip's own top/bottom, 0.25pt black)
-      const stripTickOffset = 1;
-      const stripTickLength = 3;
-      const stripTickWeight = 0.25;
-      strips.forEach(st => {
-        const sTopY = st.minY - stripTickOffset;
-        const sBotY = st.maxY + stripTickOffset;
-        st.xEdges.forEach(cutX => {
-          drawSeg(cutX, sTopY, cutX, sTopY - stripTickLength, stripTickWeight);
-          drawSeg(cutX, sBotY, cutX, sBotY + stripTickLength, stripTickWeight);
-        });
+      // Mixed-size Guillotine Cuts: outer top/bottom margin ticks for all unique X cut lines (zero artwork collision)
+      const allUniqueX = dedupeCoords(strips.flatMap(st => st.xEdges), 0.2);
+      allUniqueX.forEach(cutX => {
+        drawSeg(cutX, topStartY, cutX, topStartY - cropLength);
+        drawSeg(cutX, bottomStartY, cutX, bottomStartY + cropLength);
       });
     }
   }, null, 'drawCropMarks');
@@ -13456,6 +13470,32 @@ window.downloadImpositionPDF = async function() {
     }
 
     window.drawCropMarks(null, true, targetPage, rgb, slotsForSide);
+
+    if (State.cmykBars && slotsForSide && slotsForSide.length > 0) {
+      const patchMm = 3.5;
+      const barColors = [
+        rgb(0, 1, 1), rgb(1, 0, 1), rgb(1, 1, 0), rgb(0, 0, 0),
+        rgb(0.44, 0.44, 0.44), rgb(0.69, 0.69, 0.69), rgb(0, 0.47, 1), rgb(1, 0, 0.47)
+      ];
+      const barW_mm = barColors.length * patchMm;
+      const maxY = Math.max(...slotsForSide.map(s => (Number(s.y) || 0) + (Number(s.height) || 0)));
+      const minY = Math.min(...slotsForSide.map(s => Number(s.y) || 0));
+      let barY_mm = sheetH - patchMm - 1.5;
+      if (sheetH - maxY >= patchMm + 2) barY_mm = Math.min(sheetH - patchMm - 1, maxY + 1.5);
+      else if (minY >= patchMm + 2) barY_mm = Math.max(1, minY - patchMm - 1.5);
+      const startX_mm = Math.max(4, (sheetW - barW_mm) / 2);
+      barColors.forEach((col, idx) => {
+        targetPage.drawRectangle({
+          x: (startX_mm + idx * patchMm) * ptPerMm,
+          y: (sheetH - barY_mm - patchMm) * ptPerMm,
+          width: patchMm * ptPerMm,
+          height: patchMm * ptPerMm,
+          color: col,
+          borderColor: rgb(0.83, 0.83, 0.85),
+          borderWidth: 0.25
+        });
+      });
+    }
   }
 
   try {

@@ -726,10 +726,10 @@ async function run() {
       };
       // A) 4-page mixed-size PDF (90x50, 50x90, 105x148, 85x55) on SRA3 (320x450) with 5mm margins, 2mm bleed/gutter, OPOS OFF -> must pack 4 full sets (16 items)
       const docM = await PDFLib.PDFDocument.create();
-      docM.addPage([90 * mmToPt, 50 * mmToPt]);
-      docM.addPage([50 * mmToPt, 90 * mmToPt]);
-      docM.addPage([105 * mmToPt, 148 * mmToPt]);
-      docM.addPage([85 * mmToPt, 55 * mmToPt]);
+      [[90, 50], [50, 90], [105, 148], [85, 55]].forEach(([w, h]) => {
+        const pg = docM.addPage([w * mmToPt, h * mmToPt]);
+        pg.drawRectangle({ x: 2, y: 2, width: w * mmToPt - 4, height: h * mmToPt - 4, color: PDFLib.rgb(0.2, 0.4, 0.8) });
+      });
       const fileM = new File([await docM.save()], 'mixed4.pdf', { type: 'application/pdf' });
       await window.handleFileUpload([fileM]);
       document.getElementById('importCropModal')?.classList.add('hidden');
@@ -752,8 +752,36 @@ async function run() {
       const mixedSlots = typeof window.getActiveSheetSlots === 'function' ? window.getActiveSheetSlots() : [];
       // With Crop Marks ON (5mm len + 2mm offset = 7mm reach), every item must stay within [7..313] x [7..443]
       const inBounds = mixedSlots.every(s => s.x >= 6.95 && s.y >= 6.95 && s.x + s.width <= 313.05 && s.y + s.height <= 443.05);
+      // Verify strictly guillotine-cuttable horizontal rows (every item shares exact row top y, and consecutive rows never overlap in Y)
+      const rowMap = new Map();
+      mixedSlots.forEach(s => {
+        const yKey = Math.round(s.y * 10);
+        if (!rowMap.has(yKey)) rowMap.set(yKey, { minY: s.y, maxY: s.y + s.height });
+        else rowMap.get(yKey).maxY = Math.max(rowMap.get(yKey).maxY, s.y + s.height);
+      });
+      const sortedRows = Array.from(rowMap.values()).sort((a, b) => a.minY - b.minY);
+      let guillotineRowsOk = sortedRows.length >= 2;
+      for (let i = 1; i < sortedRows.length; i++) {
+        if (sortedRows[i].minY < sortedRows[i - 1].maxY - 0.05) guillotineRowsOk = false;
+      }
+      // Verify Guillotine Cuts, Outer Perimeter, and CMYK Color Bar render cleanly in preview & PDF export
+      State.cmykBars = true;
+      const chkCmyk = document.getElementById('checkCmykBars'); if (chkCmyk) chkCmyk.checked = true;
+      const chkMin = document.getElementById('checkMinimalCrops');
+      const chkGuil = document.getElementById('chkIndividualMarks');
+      if (chkMin) chkMin.checked = true;
+      if (chkGuil) chkGuil.checked = false;
+      if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+      if (chkMin) chkMin.checked = false;
+      if (chkGuil) chkGuil.checked = true;
+      if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+      let marksPdfOk = false;
+      const origDl2 = window.triggerRealDownload;
+      window.triggerRealDownload = (blob) => { marksPdfOk = Boolean(blob && blob.size > 500); };
+      try { await window.downloadImpositionPDF(); } finally { window.triggerRealDownload = origDl2; State.cmykBars = false; if (chkCmyk) chkCmyk.checked = false; }
+
       const statusModeText = document.getElementById('statusModeLabel')?.textContent || '';
-      const mixedOk = mixedSlots.length === 16 && checkNoOverlap(mixedSlots) && inBounds && statusModeText.includes('REPEAT SET');
+      const mixedOk = mixedSlots.length === 16 && checkNoOverlap(mixedSlots) && inBounds && guillotineRowsOk && marksPdfOk && statusModeText.includes('REPEAT SET');
 
       // C) Opaque solid rect at offset=0 -> exact 4-corner rect (zero distortion)
       const rc = document.createElement('canvas');
@@ -778,9 +806,9 @@ async function run() {
       const uniSlots = typeof window.getActiveSheetSlots === 'function' ? window.getActiveSheetSlots() : [];
       const uniOk = uniSlots.length > 4 && uniSlots.length % 4 === 0 && checkNoOverlap(uniSlots);
 
-      return { ok: mixedOk && uniOk && opaqueRectOk, mixedCount: mixedSlots.length, uniCount: uniSlots.length, opaqueRectPts: rPts?.length || 0 };
+      return { ok: mixedOk && uniOk && opaqueRectOk, mixedCount: mixedSlots.length, uniCount: uniSlots.length, opaqueRectPts: rPts?.length || 0, gOk: guillotineRowsOk, mOk: marksPdfOk, bOk: inBounds };
     });
-    record('Repeat Set + Auto-Fit Max', repeatSetCheck.ok, `mixed=${repeatSetCheck.mixedCount}, uniform=${repeatSetCheck.uniCount}, opaqueRectPts=${repeatSetCheck.opaqueRectPts}`);
+    record('Repeat Set + Auto-Fit Max', repeatSetCheck.ok, `mixed=${repeatSetCheck.mixedCount}, uniform=${repeatSetCheck.uniCount}, opaqueRectPts=${repeatSetCheck.opaqueRectPts}, gOk=${repeatSetCheck.gOk}, mOk=${repeatSetCheck.mOk}, bOk=${repeatSetCheck.bOk}`);
 
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
