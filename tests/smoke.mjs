@@ -453,6 +453,24 @@ async function run() {
       `transparentPts=${contourCheck.tLen}, opaqueWhitePts=${contourCheck.wLen}, islands=${contourCheck.islands}`
     );
 
+    // 5a. Donut with inner hole + center island: expect outer + hole + island loops
+    const donutCheck = await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 300; c.height = 300;
+      const cx = c.getContext('2d');
+      cx.fillStyle = '#e11d48';
+      cx.beginPath();
+      cx.arc(150, 150, 120, 0, Math.PI * 2);
+      cx.arc(150, 150, 70, 0, Math.PI * 2, true);
+      cx.fill('evenodd');
+      cx.fillStyle = '#111827';
+      cx.fillRect(130, 130, 40, 40);
+      const pts = window.traceAlphaContour(c, { page: 1, offsetMm: 0, widthMm: 60, heightMm: 60 });
+      const loops = pts && Array.isArray(pts.paths) ? pts.paths.length : 0;
+      return { ok: loops >= 3, loops };
+    });
+    record('Alpha Contour Holes & Islands', donutCheck.ok, `loops=${donutCheck.loops}`);
+
     // 5b. Rounded rectangle CutContour PDF export check
     const roundedCutCheck = await page.evaluate(async () => {
       let capturedBlob = null;

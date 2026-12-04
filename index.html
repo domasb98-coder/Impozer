@@ -233,9 +233,9 @@
     }
 
     /* Desktop Side-by-Side: 280px Inspector Panel */
-    body.layout-desktop #mainWorkspace { flex-direction: row !important; }
+    body.layout-desktop #mainWorkspace { flex-direction: row !important; background-color: #000000 !important; gap: 0 !important; }
     body.layout-desktop #previewArea { height: 100% !important; flex: 1 1 0% !important; min-width: 400px !important; width: auto !important; border-width: 0px !important; background-color: var(--pp-bg-canvas) !important; }
-    body.layout-desktop #settingsArea { height: 100% !important; width: 280px !important; max-width: 280px !important; min-width: 280px !important; flex: 0 0 280px !important; display: flex !important; background-color: var(--pp-bg-panel) !important; border-left: 1px solid var(--pp-border-outer) !important; }
+    body.layout-desktop #settingsArea { height: 100% !important; width: 280px !important; max-width: 280px !important; min-width: 280px !important; flex: 0 0 280px !important; display: flex !important; background-color: var(--pp-bg-panel) !important; border-left: 1px solid #000000 !important; }
     body.layout-desktop #mobileSubToolbar { display: none !important; }
 
     /* Mobile Views */
@@ -11885,65 +11885,22 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
       return grid;
     }
 
-    const offsetMask = new Uint8Array(total);
-    const distField = new Float32Array(total);
-    if (offsetPx > 0.2) {
-      const distSq = computeEdt2d(1);
-      for (let i = 0; i < total; i++) {
-        const sd = offsetPx - Math.sqrt(distSq[i]);
-        distField[i] = sd;
-        if (sd >= 0) offsetMask[i] = 1;
-      }
-    } else if (offsetPx < -0.2) {
-      const distSq = computeEdt2d(0);
-      for (let i = 0; i < total; i++) {
-        const sd = (mask[i] === 1 ? Math.sqrt(distSq[i]) : 0) + offsetPx;
-        distField[i] = sd;
-        if (mask[i] === 1 && sd >= 0) offsetMask[i] = 1;
-      }
-    } else {
-      offsetMask.set(mask);
-      for (let i = 0; i < total; i++) distField[i] = mask[i] ? 0.5 : -0.5;
-    }
-
-    // 3. Outer Contour Only: Fill enclosed interior holes via border flood-fill
-    const exterior = new Uint8Array(total);
-    const hQueue = new Int32Array(total);
-    let hHead = 0, hTail = 0;
-    if (offsetMask[0] === 0) {
-      hQueue[hTail++] = 0;
-      exterior[0] = 1;
-    }
-    while (hHead < hTail) {
-      const idx = hQueue[hHead++];
-      const x = idx % pw;
-      const y = (idx / pw) | 0;
-      const nbs = [
-        x > 0 ? idx - 1 : -1,
-        x < pw - 1 ? idx + 1 : -1,
-        y > 0 ? idx - pw : -1,
-        y < ph - 1 ? idx + pw : -1
-      ];
-      for (let k = 0; k < 4; k++) {
-        const n = nbs[k];
-        if (n >= 0 && !exterior[n] && offsetMask[n] === 0) {
-          exterior[n] = 1;
-          hQueue[hTail++] = n;
-        }
-      }
-    }
+    // 3. Signed Distance Field (positive inside the offset shape, negative outside) from solid mask
+    //    F = offsetPx + (solid ? distToBackground : -distToSolid)  ->  iso-contour at F = 0
+    //    Positive offset grows outer shapes, shrinks holes, grows islands inside holes.
+    const distToSolidSq = computeEdt2d(1);
+    const distToBgSq = computeEdt2d(0);
+    const field = new Float32Array(total);
     for (let i = 0; i < total; i++) {
-      if (!exterior[i]) offsetMask[i] = 1;
+      field[i] = mask[i] === 1
+        ? offsetPx + Math.sqrt(distToBgSq[i])
+        : offsetPx - Math.sqrt(distToSolidSq[i]);
     }
 
-    // 4. Connected-component labeling + Continuous EDT Marching Squares for ALL islands
+    // 4. Full Marching Squares over the whole field + segment stitching into ALL closed loops
     const minAreaPx = Math.max(4, Math.round(1.5 * pxPerMm * pxPerMm));
-    const visited = new Uint8Array(total);
-    const compQueue = new Int32Array(total);
-    const compMask = new Uint8Array(total);
     const rdpTol = Math.max(0.35, 0.13 * pxPerMm);
     const dedupTol = Math.max(0.15, 0.05 * pxPerMm);
-    const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
     function rdpSimplify(pts, eps) {
       if (pts.length <= 3) return pts;
@@ -11966,91 +11923,100 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
       return [a, b];
     }
 
-    const msDirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-    const allPaths = [];
-
-    for (let startIdx = 0; startIdx < total; startIdx++) {
-      if (offsetMask[startIdx] !== 1 || visited[startIdx]) continue;
-
-      let cHead = 0, cTail = 0;
-      compQueue[cTail++] = startIdx;
-      visited[startIdx] = 1;
-      const compPixels = [];
-      let minX = pw, minY = ph;
-
-      while (cHead < cTail) {
-        const idx = compQueue[cHead++];
-        compPixels.push(idx);
-        const px = idx % pw;
-        const py = (idx / pw) | 0;
-        if (py < minY || (py === minY && px < minX)) { minX = px; minY = py; }
-        if (px > 0 && offsetMask[idx - 1] === 1 && !visited[idx - 1]) { visited[idx - 1] = 1; compQueue[cTail++] = idx - 1; }
-        if (px < pw - 1 && offsetMask[idx + 1] === 1 && !visited[idx + 1]) { visited[idx + 1] = 1; compQueue[cTail++] = idx + 1; }
-        if (py > 0 && offsetMask[idx - pw] === 1 && !visited[idx - pw]) { visited[idx - pw] = 1; compQueue[cTail++] = idx - pw; }
-        if (py < ph - 1 && offsetMask[idx + pw] === 1 && !visited[idx + pw]) { visited[idx + pw] = 1; compQueue[cTail++] = idx + pw; }
-      }
-
-      if (compPixels.length < minAreaPx) continue;
-      for (let i = 0; i < compPixels.length; i++) compMask[compPixels[i]] = 1;
-
-      const startX = Math.max(0, minX - 1);
-      const startY = Math.max(0, minY - 1);
-      const rawPts = [];
-      let cx = startX, cy = startY;
-      let prevStep = 0;
-      const maxSteps = pw * ph;
-
-      const fieldVal = (idx) => compMask[idx] ? Math.max(0.0001, distField[idx]) : Math.min(-0.0001, distField[idx]);
-
-      for (let step = 0; step < maxSteps; step++) {
-        const i0 = cy * pw + cx;
-        const i1 = i0 + 1;
-        const i3 = (cy + 1) * pw + cx;
-        const i2 = i3 + 1;
-        const tl = compMask[i0];
-        const tr = compMask[i1];
-        const br = compMask[i2];
-        const bl = compMask[i3];
-        const code = (tl << 3) | (tr << 2) | (br << 1) | bl;
-        if (code === 0 || code === 15) break;
-
-        let nextDir = 0;
-        if (code === 1 || code === 9 || code === 13) nextDir = 1; // Down
-        else if (code === 2 || code === 3 || code === 11) nextDir = 0; // Right
-        else if (code === 4 || code === 6 || code === 7) nextDir = 3; // Up
-        else if (code === 8 || code === 12 || code === 14) nextDir = 2; // Left
-        else if (code === 5) nextDir = (prevStep === 0) ? 3 : 1;
-        else if (code === 10) nextDir = (prevStep === 1) ? 0 : 2;
-
-        const v0 = fieldVal(i0), v1 = fieldVal(i1), v2 = fieldVal(i2), v3 = fieldVal(i3);
-        let ix = cx + 0.5, iy = cy + 0.5;
-        if (nextDir === 0) {
-          const denom = v1 - v2;
-          ix = cx + 1;
-          iy = cy + (Math.abs(denom) > 1e-6 ? clamp01(v1 / denom) : 0.5);
-        } else if (nextDir === 1) {
-          const denom = v3 - v2;
-          ix = cx + (Math.abs(denom) > 1e-6 ? clamp01(v3 / denom) : 0.5);
-          iy = cy + 1;
-        } else if (nextDir === 2) {
-          const denom = v0 - v3;
-          ix = cx;
-          iy = cy + (Math.abs(denom) > 1e-6 ? clamp01(v0 / denom) : 0.5);
-        } else {
-          const denom = v0 - v1;
-          ix = cx + (Math.abs(denom) > 1e-6 ? clamp01(v0 / denom) : 0.5);
-          iy = cy;
+    // Edge ids: horizontal edge (x,y)-(x+1,y) => y*pw+x ; vertical edge (x,y)-(x,y+1) => total + y*pw+x
+    const hId = (x, y) => y * pw + x;
+    const vId = (x, y) => total + y * pw + x;
+    const segA = [];
+    const segB = [];
+    for (let y = 0; y < ph - 1; y++) {
+      for (let x = 0; x < pw - 1; x++) {
+        const i0 = y * pw + x;
+        const fa = field[i0], fb = field[i0 + 1], fd = field[i0 + pw], fc = field[i0 + pw + 1];
+        const code = (fa >= 0 ? 8 : 0) | (fb >= 0 ? 4 : 0) | (fc >= 0 ? 2 : 0) | (fd >= 0 ? 1 : 0);
+        if (code === 0 || code === 15) continue;
+        const T = hId(x, y), B = hId(x, y + 1), L = vId(x, y), R = vId(x + 1, y);
+        switch (code) {
+          case 1: case 14: segA.push(L); segB.push(B); break;
+          case 2: case 13: segA.push(B); segB.push(R); break;
+          case 3: case 12: segA.push(L); segB.push(R); break;
+          case 4: case 11: segA.push(T); segB.push(R); break;
+          case 6: case 9: segA.push(T); segB.push(B); break;
+          case 7: case 8: segA.push(T); segB.push(L); break;
+          case 5: {
+            const centerIn = (fa + fb + fc + fd) >= 0;
+            if (centerIn) { segA.push(T); segB.push(L); segA.push(B); segB.push(R); }
+            else { segA.push(T); segB.push(R); segA.push(L); segB.push(B); }
+            break;
+          }
+          case 10: {
+            const centerIn = (fa + fb + fc + fd) >= 0;
+            if (centerIn) { segA.push(T); segB.push(R); segA.push(L); segB.push(B); }
+            else { segA.push(T); segB.push(L); segA.push(B); segB.push(R); }
+            break;
+          }
         }
-        rawPts.push({ x: ix, y: iy });
-
-        cx += msDirs[nextDir][0];
-        cy += msDirs[nextDir][1];
-        prevStep = nextDir;
-        if (cx < 0 || cx >= pw - 1 || cy < 0 || cy >= ph - 1) break;
-        if (cx === startX && cy === startY && step > 2) break;
       }
+    }
 
-      for (let i = 0; i < compPixels.length; i++) compMask[compPixels[i]] = 0;
+    const edgePoint = (id) => {
+      if (id < total) {
+        const y = (id / pw) | 0, x = id - y * pw;
+        const f0 = field[id], f1 = field[id + 1];
+        const d = f0 - f1;
+        const t = Math.abs(d) > 1e-9 ? Math.min(1, Math.max(0, f0 / d)) : 0.5;
+        return { x: x + t, y };
+      }
+      const k = id - total;
+      const y = (k / pw) | 0, x = k - y * pw;
+      const f0 = field[k], f1 = field[k + pw];
+      const d = f0 - f1;
+      const t = Math.abs(d) > 1e-9 ? Math.min(1, Math.max(0, f0 / d)) : 0.5;
+      return { x, y: y + t };
+    };
+
+    const edgeToSegs = new Map();
+    for (let s = 0; s < segA.length; s++) {
+      const a = segA[s], b = segB[s];
+      if (!edgeToSegs.has(a)) edgeToSegs.set(a, []);
+      if (!edgeToSegs.has(b)) edgeToSegs.set(b, []);
+      edgeToSegs.get(a).push(s);
+      edgeToSegs.get(b).push(s);
+    }
+
+    const usedSeg = new Uint8Array(segA.length);
+    const loops = [];
+    for (let s0 = 0; s0 < segA.length; s0++) {
+      if (usedSeg[s0]) continue;
+      usedSeg[s0] = 1;
+      const startEdge = segA[s0];
+      let curEdge = segB[s0];
+      const ids = [startEdge];
+      let guard = segA.length + 2;
+      while (curEdge !== startEdge && guard-- > 0) {
+        ids.push(curEdge);
+        const cands = edgeToSegs.get(curEdge) || [];
+        let nextSeg = -1;
+        for (let c = 0; c < cands.length; c++) {
+          if (!usedSeg[cands[c]]) { nextSeg = cands[c]; break; }
+        }
+        if (nextSeg < 0) break;
+        usedSeg[nextSeg] = 1;
+        curEdge = (segA[nextSeg] === curEdge) ? segB[nextSeg] : segA[nextSeg];
+      }
+      if (ids.length < 3) continue;
+      const pts = ids.map(edgePoint);
+      // Shoelace area filter (skip noise specks)
+      let area2 = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i], q = pts[(i + 1) % pts.length];
+        area2 += p.x * q.y - q.x * p.y;
+      }
+      if (Math.abs(area2) / 2 < minAreaPx) continue;
+      loops.push(pts);
+    }
+
+    const allPaths = [];
+    for (const rawPts of loops) {
       if (rawPts.length < 3) continue;
 
       // 5. 2-pass closed-loop Laplacian smoothing + RDP simplification + strict deduplication
