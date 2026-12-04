@@ -710,6 +710,56 @@ async function run() {
     });
     record('Multi-Page Rotate & CropBox Import', multiPageRotCheck.ok, `pages=${multiPageRotCheck.count}, stepRepeatS1=${multiPageRotCheck.s1Count}`);
 
+    // 5e3. Repeat Set (All pages on 1 sheet) + Auto-Fit Max on 4-page uniform & mixed-size PDFs
+    const repeatSetCheck = await page.evaluate(async () => {
+      const mmToPt = 72 / 25.4;
+      const checkNoOverlap = (slots) => {
+        for (let i = 0; i < slots.length; i++) {
+          for (let j = i + 1; j < slots.length; j++) {
+            const a = slots[i], b = slots[j];
+            const ox = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+            const oy = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+            if (ox > 0.2 && oy > 0.2) return false;
+          }
+        }
+        return true;
+      };
+      // A) 4-page mixed-size PDF on SRA3 (320x450)
+      const docM = await PDFLib.PDFDocument.create();
+      docM.addPage([90 * mmToPt, 50 * mmToPt]);
+      docM.addPage([85 * mmToPt, 55 * mmToPt]);
+      docM.addPage([105 * mmToPt, 148 * mmToPt]);
+      docM.addPage([90 * mmToPt, 50 * mmToPt]);
+      const fileM = new File([await docM.save()], 'mixed4.pdf', { type: 'application/pdf' });
+      await window.handleFileUpload([fileM]);
+      document.getElementById('importCropModal')?.classList.add('hidden');
+      State.sheetPreset = 'SRA3'; State.sheetWidth = 320; State.sheetHeight = 450;
+      State.mode = 'repeat_set'; State.impositionMode = 'repeat_set';
+      if (window.state) { state.mode = 'repeat_set'; state.impositionMode = 'repeat_set'; }
+      const selMode = document.getElementById('impositionMode');
+      if (selMode) selMode.value = 'repeat_set';
+      document.getElementById('btnAutoFitMax')?.click();
+      const mixedSlots = typeof window.getActiveSheetSlots === 'function' ? window.getActiveSheetSlots() : [];
+      const mixedOk = mixedSlots.length > 4 && mixedSlots.length % 4 === 0 && checkNoOverlap(mixedSlots);
+
+      // B) 4-page uniform 90x50 PDF on SRA3 (320x450)
+      const docU = await PDFLib.PDFDocument.create();
+      for (let i = 0; i < 4; i++) docU.addPage([90 * mmToPt, 50 * mmToPt]);
+      const fileU = new File([await docU.save()], 'uniform4.pdf', { type: 'application/pdf' });
+      await window.handleFileUpload([fileU]);
+      document.getElementById('importCropModal')?.classList.add('hidden');
+      State.sheetPreset = 'SRA3'; State.sheetWidth = 320; State.sheetHeight = 450;
+      State.mode = 'repeat_set'; State.impositionMode = 'repeat_set';
+      if (window.state) { state.mode = 'repeat_set'; state.impositionMode = 'repeat_set'; }
+      if (selMode) selMode.value = 'repeat_set';
+      document.getElementById('btnAutoFitMax')?.click();
+      const uniSlots = typeof window.getActiveSheetSlots === 'function' ? window.getActiveSheetSlots() : [];
+      const uniOk = uniSlots.length > 4 && uniSlots.length % 4 === 0 && checkNoOverlap(uniSlots);
+
+      return { ok: mixedOk && uniOk, mixedCount: mixedSlots.length, uniCount: uniSlots.length };
+    });
+    record('Repeat Set + Auto-Fit Max', repeatSetCheck.ok, `mixed=${repeatSetCheck.mixedCount}, uniform=${repeatSetCheck.uniCount}`);
+
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
       const tc = document.getElementById('toastContainer');
