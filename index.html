@@ -4219,13 +4219,17 @@ function recalculateImposition() {
     }
 
     if (isRepeatSet && packSourceItems.length > 0) {
-      // MaxRects 2D bin-packer (multi-heuristic BSSF/BAF + 0/90 rotation) for maximum complete sets on 1 sheet
+      // MaxRects + Guillotine Grouped Row 2D bin-packer for maximum complete sets on 1 sheet
       const effBleed = (State.bleedArtwork && (Number(State.bleedMm) || 0) > 0) ? Number(State.bleedMm) : 0;
-      const plotterSafe = State.plotterMarks ? ((Number(State.plotterMarkOffsetMm) || 8) + (Number(State.plotterMarkSizeMm) || 4)) : 0;
-      const safeL = Math.max(marginLeft, plotterSafe, effBleed);
-      const safeR = Math.max(marginRight, plotterSafe, effBleed);
-      const safeT = Math.max(marginTop, plotterSafe, effBleed);
-      const safeB = Math.max(marginBottom, plotterSafe, effBleed);
+      const chkCropMarksEl = document.getElementById('checkCropMarks');
+      const cropMarksDrawn = chkCropMarksEl ? Boolean(chkCropMarksEl.checked) : (state.marksEnabled !== false && State.cropMarks !== false);
+      const cropReach = cropMarksDrawn ? ((Number(State.cropOffset) || 2) + (Number(State.cropLength) || 5)) : 0;
+      const plotterMarksDrawn = Boolean(State.plotterMarks && (State.cutContourEnabled || State.viewCutSheet));
+      const plotterSafe = plotterMarksDrawn ? ((Number(State.plotterMarkOffsetMm) || 8) + (Number(State.plotterMarkSizeMm) || 4)) : 0;
+      const safeL = Math.max(marginLeft, effBleed, cropReach, plotterSafe);
+      const safeR = Math.max(marginRight, effBleed, cropReach, plotterSafe);
+      const safeT = Math.max(marginTop, effBleed, cropReach, plotterSafe);
+      const safeB = Math.max(marginBottom, effBleed, cropReach, plotterSafe);
       const usableW = Math.max(10, sheetW - safeL - safeR);
       const usableH = Math.max(10, sheetH - safeT - safeB);
       const clipToGutter = (State.clipBleedToGutter !== false);

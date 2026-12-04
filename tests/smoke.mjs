@@ -737,18 +737,21 @@ async function run() {
       State.marginTop = 5; State.marginBottom = 5; State.marginSide = 5; State.marginLeft = 5; State.marginRight = 5;
       if (State.margins) { State.margins.top = 5; State.margins.bottom = 5; State.margins.left = 5; State.margins.right = 5; }
       State.bleedMm = 2; State.bleedArtwork = true; State.gutterX = 2; State.gutterY = 2;
+      State.cropMarks = true; State.cropLength = 5; State.cropOffset = 2;
+      State.cutContourEnabled = false; State.plotterMarks = true;
+      const chkCrops = document.getElementById('checkCropMarks'); if (chkCrops) chkCrops.checked = true;
       const gXEl = document.getElementById('gutterX'); if (gXEl) gXEl.value = '2';
       const gYEl = document.getElementById('gutterY'); if (gYEl) gYEl.value = '2';
       const mTEl = document.getElementById('inputMarginTop'); if (mTEl) mTEl.value = '5';
       const mSEl = document.getElementById('inputMarginSide'); if (mSEl) mSEl.value = '5';
-      State.plotterMarks = false;
       State.mode = 'repeat_set'; State.impositionMode = 'repeat_set';
       if (window.state) { state.mode = 'repeat_set'; state.impositionMode = 'repeat_set'; }
       const selMode = document.getElementById('impositionMode');
       if (selMode) selMode.value = 'repeat_set';
       document.getElementById('btnAutoFitMax')?.click();
       const mixedSlots = typeof window.getActiveSheetSlots === 'function' ? window.getActiveSheetSlots() : [];
-      const inBounds = mixedSlots.every(s => s.x >= 4.95 && s.y >= 4.95 && s.x + s.width <= 315.05 && s.y + s.height <= 445.05);
+      // With Crop Marks ON (5mm len + 2mm offset = 7mm reach), every item must stay within [7..313] x [7..443]
+      const inBounds = mixedSlots.every(s => s.x >= 6.95 && s.y >= 6.95 && s.x + s.width <= 313.05 && s.y + s.height <= 443.05);
       const statusModeText = document.getElementById('statusModeLabel')?.textContent || '';
       const mixedOk = mixedSlots.length === 16 && checkNoOverlap(mixedSlots) && inBounds && statusModeText.includes('REPEAT SET');
 
