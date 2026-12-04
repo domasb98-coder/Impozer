@@ -4066,6 +4066,11 @@ function recalculateImposition() {
   const marginBottom = Math.max(0, Number(state.margins?.bottom ?? state.marginBottom ?? state.marginTop) ?? 5);
   const marginLeft = Math.max(0, Number(state.margins?.left ?? state.marginLeft ?? state.marginSide) ?? 5);
   const marginRight = Math.max(0, Number(state.margins?.right ?? state.marginRight ?? state.marginSide) ?? 5);
+  const plotterSafeInset = (typeof window.getPlotterSafeInsetMm === 'function') ? window.getPlotterSafeInsetMm(true) : 0;
+  const effMarginTop = Math.max(marginTop, plotterSafeInset);
+  const effMarginBottom = Math.max(marginBottom, plotterSafeInset);
+  const effMarginLeft = Math.max(marginLeft, plotterSafeInset);
+  const effMarginRight = Math.max(marginRight, plotterSafeInset);
   if (state.margins) {
     state.margins.top = marginTop;
     state.margins.bottom = marginBottom;
@@ -4224,12 +4229,10 @@ function recalculateImposition() {
       const chkCropMarksEl = document.getElementById('checkCropMarks');
       const cropMarksDrawn = chkCropMarksEl ? Boolean(chkCropMarksEl.checked) : (state.marksEnabled !== false && State.cropMarks !== false);
       const cropReach = cropMarksDrawn ? ((Number(State.cropOffset) || 2) + (Number(State.cropLength) || 5)) : 0;
-      const plotterMarksDrawn = Boolean(State.plotterMarks && (State.cutContourEnabled || State.viewCutSheet));
-      const plotterSafe = plotterMarksDrawn ? ((Number(State.plotterMarkOffsetMm) || 8) + (Number(State.plotterMarkSizeMm) || 4)) : 0;
-      const safeL = Math.max(marginLeft, effBleed, cropReach, plotterSafe);
-      const safeR = Math.max(marginRight, effBleed, cropReach, plotterSafe);
-      const safeT = Math.max(marginTop, effBleed, cropReach, plotterSafe);
-      const safeB = Math.max(marginBottom, effBleed, cropReach, plotterSafe);
+      const safeL = Math.max(effMarginLeft, effBleed, cropReach);
+      const safeR = Math.max(effMarginRight, effBleed, cropReach);
+      const safeT = Math.max(effMarginTop, effBleed, cropReach);
+      const safeB = Math.max(effMarginBottom, effBleed, cropReach);
       const usableW = Math.max(10, sheetW - safeL - safeR);
       const usableH = Math.max(10, sheetH - safeT - safeB);
       const clipToGutter = (State.clipBleedToGutter !== false);
@@ -4544,18 +4547,18 @@ function recalculateImposition() {
       return a.origIdx - b.origIdx;
     });
 
-    const maxXLimit = Math.max(marginLeft + 10, sheetW - marginRight);
-    const maxYLimit = Math.max(marginTop + 10, sheetH - marginBottom);
+    const maxXLimit = Math.max(effMarginLeft + 10, sheetW - effMarginRight);
+    const maxYLimit = Math.max(effMarginTop + 10, sheetH - effMarginBottom);
     const chkCropMarksEl = document.getElementById('checkCropMarks');
     const cropMarksActive = chkCropMarksEl ? Boolean(chkCropMarksEl.checked) : (state.marksEnabled !== false && State.cropMarks !== false);
     const stripGutY = cropMarksActive ? Math.max(6, gutY) : gutY;
 
     let sheetIndex = 0;
     let stripRow = 0;
-    let curY = marginTop;
-    let stripY = marginTop;
+    let curY = effMarginTop;
+    let stripY = effMarginTop;
     let stripH = 0;
-    let curX = marginLeft;
+    let curX = effMarginLeft;
     let subCol = null;
     const sheetsFrontMap = new Map();
 
@@ -4567,8 +4570,8 @@ function recalculateImposition() {
     for (let i = 0; i < sortable.length; i++) {
       const item = sortable[i];
       let sheetFrontArr = getSheetFrontArr(sheetIndex);
-      let placedX = marginLeft;
-      let placedY = marginTop;
+      let placedX = effMarginLeft;
+      let placedY = effMarginTop;
 
       if (stripH === 0) {
         // Fresh strip
@@ -4576,11 +4579,11 @@ function recalculateImposition() {
           sheetIndex++;
           stripRow = 0;
           sheetFrontArr = getSheetFrontArr(sheetIndex);
-          curY = marginTop;
+          curY = effMarginTop;
         }
         stripY = curY;
         stripH = item.slotH;
-        curX = marginLeft;
+        curX = effMarginLeft;
         placedX = curX;
         placedY = stripY;
         subCol = { x: curX, w: item.slotW, nextY: stripY + item.slotH + stripGutY };
@@ -4607,14 +4610,14 @@ function recalculateImposition() {
         curY = stripY + stripH + stripGutY;
         stripRow++;
         stripH = 0;
-        curX = marginLeft;
+        curX = effMarginLeft;
         subCol = null;
 
         if (curY + item.slotH > maxYLimit + 0.05 && sheetFrontArr.length > 0) {
           sheetIndex++;
           stripRow = 0;
           sheetFrontArr = getSheetFrontArr(sheetIndex);
-          curY = marginTop;
+          curY = effMarginTop;
         }
 
         stripY = curY;
@@ -4667,8 +4670,8 @@ function recalculateImposition() {
     const slotsPerSheet = Math.max(1, state.cols * state.rows);
     const gridW = state.cols * itemW + Math.max(0, state.cols - 1) * gutX;
     const gridH = state.rows * itemH + Math.max(0, state.rows - 1) * gutY;
-    const startX = centerChecked ? Math.max(0, (sheetW - gridW) / 2) : marginLeft;
-    const startY = centerChecked ? Math.max(0, (sheetH - gridH) / 2) : marginTop;
+    const startX = centerChecked ? Math.max(effMarginLeft, (sheetW - gridW) / 2) : effMarginLeft;
+    const startY = centerChecked ? Math.max(effMarginTop, (sheetH - gridH) / 2) : effMarginTop;
 
     const buildGridSlotsForSheet = (sheetIdx, side, itemsForCells) => {
       const created = [];
@@ -5581,6 +5584,74 @@ function drawPlotterRegistrationMarks(ctx, sx, sy, sw, sh, mmToPx) {
 
 const drawPlotterRegistrationDots = drawPlotterRegistrationMarks;
 
+/**
+ * Returns the minimum safe margin inset (mm) from each sheet edge required to keep artwork
+ * (and optionally its outward bleed / cut-contour extension) at least 4mm clear of OPOS/plotter marks.
+ * Returns 0 when either Generate Cut Sheet or Plotter Marks is disabled.
+ */
+window.getPlotterSafeInsetMm = function(includeItemBleed = false) {
+  const active = Boolean(State.cutContourEnabled && State.plotterMarks);
+  if (!active) return 0;
+  const markOff = Math.max(2, Number(State.plotterMarkOffsetMm) || 8);
+  const markSize = Math.max(1, Number(State.plotterMarkSizeMm) || 4);
+  const markInnerEdgeMm = markOff + markSize;
+  const plotterSafeInsetMm = markInnerEdgeMm + 4; // 4mm optical sensor quiet zone
+  if (!includeItemBleed) return plotterSafeInsetMm;
+  const bleedExt = (State.bleedArtwork && (Number(State.bleedMm) || 0) > 0) ? (Number(State.bleedMm) || 0) : 0;
+  const cutExt = (Number(State.cutOffsetMm) || 0) > 0 ? (Number(State.cutOffsetMm) || 0) : 0;
+  const outerExt = (State.contourMode !== 'box' && State.autoBleed) ? (bleedExt + cutExt) : Math.max(bleedExt, cutExt);
+  return plotterSafeInsetMm + outerExt;
+};
+
+/**
+ * Checks whether the current grid intrudes into the plotter mark safe zone and reduces cols/rows
+ * to the maximum collision-free count (or re-runs mixed-size packing) when needed.
+ */
+window.enforcePlotterSafeGrid = function() {
+  const plotterInset = window.getPlotterSafeInsetMm(true);
+  if (plotterInset <= 0) return false;
+  const st = (typeof State !== 'undefined') ? State : window.state;
+  if (st.hasMixedSizes) {
+    if (typeof recalculateImposition === 'function') recalculateImposition();
+    return true;
+  }
+  const sheetW = Number(st.sheet?.width || st.sheetWidth) || 320;
+  const sheetH = Number(st.sheet?.height || st.sheetHeight) || 450;
+  const mTop = Math.max(Number(st.margins?.top ?? st.marginTop ?? 5), plotterInset);
+  const mBottom = Math.max(Number(st.margins?.bottom ?? st.marginBottom ?? st.marginTop ?? 5), plotterInset);
+  const mLeft = Math.max(Number(st.margins?.left ?? st.marginSide ?? 5), plotterInset);
+  const mRight = Math.max(Number(st.margins?.right ?? st.marginSide ?? 5), plotterInset);
+  const usableW = Math.max(10, sheetW - mLeft - mRight);
+  const usableH = Math.max(10, sheetH - mTop - mBottom);
+  const baseRot = (typeof normalizeRotationAngle === 'function')
+    ? normalizeRotationAngle(st.autoFitRotation ?? st.pageRotation ?? 0) : 0;
+  const is90 = (baseRot === 90 || baseRot === 270);
+  const rawW = Number(st.originalPageWidth || st.pdfPages?.[0]?.widthMm || st.sourcePageWidth || 90);
+  const rawH = Number(st.originalPageHeight || st.pdfPages?.[0]?.heightMm || st.sourcePageHeight || 50);
+  const itemW = Math.max(1, is90 ? rawH : rawW);
+  const itemH = Math.max(1, is90 ? rawW : rawH);
+  const gx = Math.max(0, Number(st.gutterX) || 0);
+  const gy = Math.max(0, Number(st.gutterY) || 0);
+  const maxCols = Math.max(1, Math.floor((usableW + gx) / (itemW + gx)));
+  const maxRows = Math.max(1, Math.floor((usableH + gy) / (itemH + gy)));
+  const curCols = Math.max(1, Number(st.cols) || 1);
+  const curRows = Math.max(1, Number(st.rows) || 1);
+  if (curCols > maxCols || curRows > maxRows) {
+    const nextCols = Math.min(curCols, maxCols);
+    const nextRows = Math.min(curRows, maxRows);
+    st.cols = nextCols;
+    st.rows = nextRows;
+    if (window.state) { window.state.cols = nextCols; window.state.rows = nextRows; }
+    const colIn = document.getElementById('inputCols') || document.getElementById('gridCols');
+    const rowIn = document.getElementById('inputRows') || document.getElementById('gridRows');
+    if (colIn) colIn.value = nextCols;
+    if (rowIn) rowIn.value = nextRows;
+    if (typeof recalculateImposition === 'function') recalculateImposition();
+    return true;
+  }
+  return false;
+};
+
 
 /* =====================================================
  * MODULE: js/contour.js
@@ -6042,10 +6113,11 @@ window.resetAndCleanImposition = function() {
 
   const sheetW = Number(state.sheet?.width || state.sheetWidth) || 320;
   const sheetH = Number(state.sheet?.height || state.sheetHeight) || 450;
-  const mTop = Number(state.margins?.top ?? state.marginTop ?? 5);
-  const mBottom = Number(state.margins?.bottom ?? state.marginBottom ?? 5);
-  const mLeft = Number(state.margins?.left ?? state.marginSide ?? 5);
-  const mRight = Number(state.margins?.right ?? state.marginSide ?? 5);
+  const plotterInset = (typeof window.getPlotterSafeInsetMm === 'function') ? window.getPlotterSafeInsetMm(true) : 0;
+  const mTop = Math.max(Number(state.margins?.top ?? state.marginTop ?? 5), plotterInset);
+  const mBottom = Math.max(Number(state.margins?.bottom ?? state.marginBottom ?? 5), plotterInset);
+  const mLeft = Math.max(Number(state.margins?.left ?? state.marginSide ?? 5), plotterInset);
+  const mRight = Math.max(Number(state.margins?.right ?? state.marginSide ?? 5), plotterInset);
 
   const printW = Math.max(10, sheetW - mLeft - mRight);
   const printH = Math.max(10, sheetH - mTop - mBottom);
@@ -11547,6 +11619,7 @@ function setupEventListeners() {
   if (UI.checkCutContourEnabled) {
     UI.checkCutContourEnabled.addEventListener('change', (e) => {
       State.cutContourEnabled = e.target.checked;
+      if (State.cutContourEnabled && typeof window.enforcePlotterSafeGrid === 'function') window.enforcePlotterSafeGrid();
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
       showToast(State.cutContourEnabled
         ? (State.lang === 'en' ? 'Cut contour enabled (+2mm)' : 'Kirtimo kontūras įjungtas (+2mm)')
@@ -11702,6 +11775,7 @@ function setupEventListeners() {
       if (UI.cutOffsetLabel) UI.cutOffsetLabel.textContent = `${State.cutOffsetMm >= 0 ? '+' : ''}${State.cutOffsetMm.toFixed(1)} mm`;
       syncCutOffsetPresetHighlight(val);
       invalidateAndReextractContour();
+      if (typeof window.enforcePlotterSafeGrid === 'function') window.enforcePlotterSafeGrid();
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
     };
     UI.inputCutOffset.addEventListener('input', onCutOffsetChange);
@@ -11718,6 +11792,7 @@ function setupEventListeners() {
       if (UI.inputCutOffset) UI.inputCutOffset.value = State.cutOffsetMm;
       if (UI.cutOffsetLabel) UI.cutOffsetLabel.textContent = `${State.cutOffsetMm >= 0 ? '+' : ''}${State.cutOffsetMm.toFixed(1)} mm`;
       invalidateAndReextractContour();
+      if (typeof window.enforcePlotterSafeGrid === 'function') window.enforcePlotterSafeGrid();
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
       showToast((State.lang === 'en' ? 'Cut offset: ' : 'Kirtimo linija: ') + `${State.cutOffsetMm >= 0 ? '+' : ''}${State.cutOffsetMm} mm`);
     });
@@ -11761,18 +11836,21 @@ function setupEventListeners() {
     State.plotterMarks = e.target.checked;
     const dimsBox = document.getElementById('plotterMarkDimsContainer');
     if (dimsBox) dimsBox.classList.toggle('hidden', !State.plotterMarks);
+    if (State.plotterMarks && typeof window.enforcePlotterSafeGrid === 'function') window.enforcePlotterSafeGrid();
     if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
   });
   const inpPlotterSize = document.getElementById('inputPlotterMarkSize');
   if (inpPlotterSize) inpPlotterSize.addEventListener('input', (e) => {
     const v = parseFloat(e.target.value);
     State.plotterMarkSizeMm = (!isNaN(v) && v >= 1) ? v : 4;
+    if (typeof window.enforcePlotterSafeGrid === 'function') window.enforcePlotterSafeGrid();
     if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
   });
   const inpPlotterOffset = document.getElementById('inputPlotterMarkOffset');
   if (inpPlotterOffset) inpPlotterOffset.addEventListener('input', (e) => {
     const v = parseFloat(e.target.value);
     State.plotterMarkOffsetMm = (!isNaN(v) && v >= 2) ? v : 8;
+    if (typeof window.enforcePlotterSafeGrid === 'function') window.enforcePlotterSafeGrid();
     if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
   });
   const syncRightRailActiveStates = () => {

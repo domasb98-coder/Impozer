@@ -1204,6 +1204,86 @@ async function run() {
     });
     record('Alpha PDF Preview & Export Bleed Parity', alphaParityCheck.ok, `previewRgb=${JSON.stringify(alphaParityCheck.previewRgb)}, off0Alpha=${alphaParityCheck.off0Alpha}, pdfRgb=${JSON.stringify(alphaParityCheck.pdfRgb)}`);
 
+    // 5e8. Plotter Mark OPOS Safe Zone (20x20mm sticker on SRA3, Auto-Fit Max + Toggle Collision Prevention + PDF Export)
+    const oposSafeCheck = await page.evaluate(async () => {
+      const mmToPt = 72 / 25.4;
+      const wMm = 20, hMm = 20;
+      const doc = await PDFLib.PDFDocument.create();
+      const pg = doc.addPage([wMm * mmToPt, hMm * mmToPt]);
+      pg.drawCircle({ x: 10 * mmToPt, y: 10 * mmToPt, size: 8 * mmToPt, color: PDFLib.rgb(0.1, 0.5, 0.9) });
+      const file = new File([await doc.save()], '07_tiny_sticker_20x20mm.pdf', { type: 'application/pdf' });
+      await window.handleFileUpload([file]);
+      document.getElementById('importCropModal')?.classList.add('hidden');
+
+      State.sheetPreset = 'SRA3'; State.sheetWidth = 320; State.sheetHeight = 450;
+      State.marginTop = 5; State.marginBottom = 5; State.marginSide = 5;
+      if (State.margins) { State.margins.top = 5; State.margins.bottom = 5; State.margins.left = 5; State.margins.right = 5; }
+      State.bleedMm = 2; State.gutterX = 4; State.gutterY = 4;
+      const gxEl = document.getElementById('gutterX') || document.getElementById('inputGutterX');
+      const gyEl = document.getElementById('gutterY') || document.getElementById('inputGutterY');
+      if (gxEl) gxEl.value = 4;
+      if (gyEl) gyEl.value = 4;
+      State.autoBleed = true; State.bleedArtwork = true;
+      State.cutContourEnabled = true; State.contourMode = 'shape'; State.cutOffsetMm = 0;
+      State.plotterMarks = true; State.plotterMarkStyle = 'dots';
+      State.plotterMarkSizeMm = 4; State.plotterMarkOffsetMm = 8;
+
+      const measureClearance = () => {
+        const slots = window.getActiveSheetSlots ? window.getActiveSheetSlots() : State.slots;
+        if (!slots || slots.length === 0) return -999;
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const s of slots) {
+          minX = Math.min(minX, s.x - State.bleedMm);
+          minY = Math.min(minY, s.y - State.bleedMm);
+          maxX = Math.max(maxX, s.x + s.width + State.bleedMm);
+          maxY = Math.max(maxY, s.y + s.height + State.bleedMm);
+        }
+        const markInner = State.plotterMarkOffsetMm + State.plotterMarkSizeMm; // 8 + 4 = 12mm
+        const clearL = minX - markInner;
+        const clearT = minY - markInner;
+        const clearR = (State.sheetWidth - markInner) - maxX;
+        const clearB = (State.sheetHeight - markInner) - maxY;
+        return Math.min(clearL, clearT, clearR, clearB);
+      };
+
+      // Case 1: Auto-Fit Max with Plotter Marks ON
+      window.resetAndCleanImposition();
+      const clearAutoFit = measureClearance();
+      const colsOn = State.cols, rowsOn = State.rows;
+
+      // Case 2: Toggle Plotter Marks OFF -> Auto-Fit Max (raw 5mm margins) -> Toggle ON -> auto-clamp
+      const chkPM = document.getElementById('checkPlotterMarks');
+      if (chkPM) { chkPM.checked = false; chkPM.dispatchEvent(new Event('change')); }
+      else { State.plotterMarks = false; }
+      window.resetAndCleanImposition();
+      const colsOff = State.cols, rowsOff = State.rows;
+      if (chkPM) { chkPM.checked = true; chkPM.dispatchEvent(new Event('change')); }
+      else { State.plotterMarks = true; window.enforcePlotterSafeGrid(); }
+      const clearAfterToggle = measureClearance();
+      const colsAfterToggle = State.cols, rowsAfterToggle = State.rows;
+
+      // Case 3: Verify PDF Export succeeds with Plotter Marks ON & clean clearance
+      let capturedBlob = null;
+      const origDl = window.triggerRealDownload;
+      window.triggerRealDownload = (blob) => { capturedBlob = blob; };
+      try {
+        await window.downloadImpositionPDF();
+      } finally {
+        window.triggerRealDownload = origDl;
+        State.cutContourEnabled = false;
+      }
+
+      return {
+        ok: clearAutoFit >= 3 && clearAfterToggle >= 3 && colsOff > colsOn && colsAfterToggle <= colsOn && rowsAfterToggle <= rowsOn && !!capturedBlob,
+        clearAutoFit: +clearAutoFit.toFixed(2),
+        clearAfterToggle: +clearAfterToggle.toFixed(2),
+        gridOn: `${colsOn}x${rowsOn}`,
+        gridOff: `${colsOff}x${rowsOff}`,
+        gridToggle: `${colsAfterToggle}x${rowsAfterToggle}`
+      };
+    });
+    record('Plotter Mark OPOS Safe Zone', oposSafeCheck.ok, `clear=${oposSafeCheck.clearAutoFit}/${oposSafeCheck.clearAfterToggle}mm, gridOn=${oposSafeCheck.gridOn}, gridOff=${oposSafeCheck.gridOff}, afterToggle=${oposSafeCheck.gridToggle}`);
+
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
       const tc = document.getElementById('toastContainer');
