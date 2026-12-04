@@ -236,7 +236,8 @@
     body.layout-desktop #mainWorkspace { flex-direction: row !important; background-color: #000000 !important; gap: 0 !important; }
     body.layout-desktop #previewArea { height: 100% !important; flex: 1 1 0% !important; min-width: 400px !important; width: auto !important; border-width: 0px !important; background-color: var(--pp-bg-canvas) !important; }
     body.layout-desktop #rightToolRail { display: flex !important; width: 40px !important; min-width: 40px !important; flex: 0 0 40px !important; background-color: #323232 !important; border-left: 1px solid #1e1e1e !important; border-right: 1px solid #1e1e1e !important; }
-    body.layout-desktop #settingsArea { height: 100% !important; width: 280px !important; max-width: 280px !important; min-width: 280px !important; flex: 0 0 280px !important; display: flex !important; background-color: var(--pp-bg-panel) !important; border-left: 0px !important; }
+    body.layout-desktop #settingsArea { height: 100% !important; width: 280px !important; max-width: 280px !important; min-width: 280px !important; flex: 0 0 280px !important; display: flex !important; background-color: var(--pp-bg-panel) !important; border-left: 0px !important; padding-right: 4px !important; }
+    body.layout-desktop #rightEdgeStrip { display: block !important; width: 10px !important; min-width: 10px !important; flex: 0 0 10px !important; background-color: #323232 !important; border-left: 1px solid #323232 !important; }
     body.layout-desktop.right-panel-collapsed #settingsArea { display: none !important; }
     body.layout-desktop #mobileSubToolbar { display: none !important; }
 
@@ -272,7 +273,7 @@
   <div id="toastContainer" class="fixed bottom-9 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-1.5 pointer-events-none"></div>
 
   <!-- TOP CONTROL BAR (36px Adobe Illustrator style) -->
-  <header class="top-bar h-[36px] bg-[#383838] border-b border-[#1e1e1e] px-2 flex items-center justify-between gap-2 shrink-0 z-20 text-[11px] overflow-x-auto">
+  <header class="top-bar h-[36px] bg-[#383838] border-b border-[#1e1e1e] pl-2 pr-3.5 flex items-center justify-between gap-2 shrink-0 z-20 text-[11px] overflow-x-auto">
     <!-- Left: Loaded File Pill, Crop, Reset -->
     <div class="flex items-center gap-1.5 shrink-0">
       <button type="button" onclick="document.getElementById('sidebarPagesSection')?.classList.toggle('hidden')" class="h-[24px] max-w-[180px] px-2 bg-[#262626] hover:bg-[#424242] border border-[#474747] rounded-[2px] text-[11px] text-[#999999] hover:text-[#d6d6d6] flex items-center gap-1.5 transition cursor-pointer shrink-0" title="Rodyti / slėpti dokumento puslapių sąrašą">
@@ -1573,6 +1574,9 @@
         </div>
       </div>
     </aside>
+
+    <!-- SLIM RIGHT-EDGE FRAMING STRIP (10px) -->
+    <div id="rightEdgeStrip" class="hidden w-[10px] bg-[#323232] border-l border-[#323232] shrink-0"></div>
 
   </div>
 
