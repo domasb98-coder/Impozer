@@ -6065,7 +6065,7 @@ window.buildAutoBleedCanvas = function(cachedImg, bleedObj, trimWMm, trimHMm, is
   if (!octx) return null;
 
   if (isAlphaShape) {
-    // Strip semi-transparent anti-aliased fringe (alpha < 200) so white/gray edge pixels are never dilated
+    // Strip semi-transparent shadow/anti-aliased fringe (alpha < 245) and erode 1px inward so pure inner color is dilated
     const solidSrc = document.createElement('canvas');
     solidSrc.width = sw;
     solidSrc.height = sh;
@@ -6074,11 +6074,30 @@ window.buildAutoBleedCanvas = function(cachedImg, bleedObj, trimWMm, trimHMm, is
       sctx.drawImage(cachedImg, 0, 0, sw, sh);
       const imgData = sctx.getImageData(0, 0, sw, sh);
       const px = imgData.data;
-      for (let i = 0; i < px.length; i += 4) {
-        if (px[i + 3] >= 200) {
-          px[i + 3] = 255;
-        } else {
-          px[i + 3] = 0;
+      const nPx = sw * sh;
+      const solidMask = new Uint8Array(nPx);
+      let solidCount = 0;
+      for (let i = 0; i < nPx; i++) {
+        if (px[i * 4 + 3] >= 245) {
+          solidMask[i] = 1;
+          solidCount++;
+        }
+      }
+      if (solidCount > 0) {
+        for (let y = 0; y < sh; y++) {
+          for (let x = 0; x < sw; x++) {
+            const idx = y * sw + x;
+            const keep = solidMask[idx] === 1 &&
+              (x === 0 || solidMask[idx - 1] === 1) &&
+              (x === sw - 1 || solidMask[idx + 1] === 1) &&
+              (y === 0 || solidMask[idx - sw] === 1) &&
+              (y === sh - 1 || solidMask[idx + sw] === 1);
+            px[idx * 4 + 3] = keep ? 255 : 0;
+          }
+        }
+      } else {
+        for (let i = 0; i < px.length; i += 4) {
+          px[i + 3] = px[i + 3] >= 200 ? 255 : 0;
         }
       }
       sctx.putImageData(imgData, 0, 0);
@@ -11641,8 +11660,14 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
         }
       }
     } else {
+      let solidCount = 0;
       for (let i = 0; i < total; i++) {
-        if (data[i * 4 + 3] > 10) mask[i] = 1;
+        if (data[i * 4 + 3] >= 240) { mask[i] = 1; solidCount++; }
+      }
+      if (solidCount === 0) {
+        for (let i = 0; i < total; i++) {
+          if (data[i * 4 + 3] > 10) mask[i] = 1;
+        }
       }
     }
 
