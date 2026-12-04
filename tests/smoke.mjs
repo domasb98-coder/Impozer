@@ -1104,6 +1104,106 @@ async function run() {
     });
     record('Circular CutContour Seam & Accuracy', circleCurveCheck.ok, `segs=${circleCurveCheck.segs}, maxRadDev=${circleCurveCheck.maxRadDevMm}mm, seamDot=${circleCurveCheck.seamDot}, r=${circleCurveCheck.rMm}mm`);
 
+    // 5e7. Non-Zero MediaBox True-Alpha PDF: Canvas Preview & PDF Export Bleed Parity at +2mm Contour Offset + 2mm Bleed
+    const alphaParityCheck = await page.evaluate(async () => {
+      const mmToPt = 72 / 25.4;
+      const wMm = 70, hMm = 70, ox = 100, oy = 100;
+      const doc = await PDFLib.PDFDocument.create();
+      const pg = doc.addPage([ox + wMm * mmToPt, oy + hMm * mmToPt]);
+      pg.setMediaBox(ox, oy, wMm * mmToPt, hMm * mmToPt);
+      pg.setCropBox(ox, oy, wMm * mmToPt, hMm * mmToPt);
+      pg.drawCircle({
+        x: ox + (wMm / 2) * mmToPt,
+        y: oy + (hMm / 2) * mmToPt,
+        size: 20 * mmToPt,
+        color: PDFLib.rgb(0.86, 0.15, 0.15)
+      });
+      const file = new File([await doc.save()], '06_vector_nonzero_mediabox_alpha.pdf', { type: 'application/pdf' });
+      await window.handleFileUpload([file]);
+      document.getElementById('importCropModal')?.classList.add('hidden');
+      if (!State.pageRenderCache[1] && typeof _executeRenderPdfPage === 'function') {
+        await _executeRenderPdfPage(1);
+      }
+
+      State.sheetPreset = 'SRA3'; State.sheetWidth = 320; State.sheetHeight = 450;
+      State.bleedMm = 2; State.gutterX = 8; State.gutterY = 8;
+      State.autoBleed = true; State.bleedArtwork = true;
+      State.cutContourEnabled = true; State.contourMode = 'shape'; State.cutOffsetMm = 2;
+      State.cutExportMode = 'combined';
+      const selContour = document.getElementById('selectContourMode');
+      if (selContour) selContour.value = 'shape';
+      const selExport = document.getElementById('selectCutExportMode');
+      if (selExport) selExport.value = 'combined';
+      if (typeof recalculateImposition === 'function') recalculateImposition();
+
+      // Part A: Canvas Preview drawImposedPage pixel sample at r = 20 + 2 (cutOffset) + 1 = 23 mm
+      const mmToPx = 4;
+      const padMm = 6;
+      const prevC = document.createElement('canvas');
+      prevC.width = (wMm + padMm * 2) * mmToPx;
+      prevC.height = (hMm + padMm * 2) * mmToPx;
+      const pCtx = prevC.getContext('2d');
+      drawImposedPage(pCtx, padMm * mmToPx, padMm * mmToPx, wMm * mmToPx, hMm * mmToPx, 1, { top: 2, right: 2, bottom: 2, left: 2 }, mmToPx, 0, false);
+      const pcx = Math.round((padMm + wMm / 2) * mmToPx);
+      const pcy = Math.round((padMm + hMm / 2) * mmToPx);
+      const sampleAt23 = pCtx.getImageData(pcx + Math.round(23 * mmToPx), pcy, 1, 1).data;
+      const previewHasRedBleed = sampleAt23[0] > 160 && sampleAt23[1] < 80 && sampleAt23[2] < 80 && sampleAt23[3] > 240;
+
+      // Part B: Cache invalidation when cutOffsetMm drops to 0 (23mm is > 20 + 2, so must be clear)
+      State.cutOffsetMm = 0;
+      pCtx.clearRect(0, 0, prevC.width, prevC.height);
+      drawImposedPage(pCtx, padMm * mmToPx, padMm * mmToPx, wMm * mmToPx, hMm * mmToPx, 1, { top: 2, right: 2, bottom: 2, left: 2 }, mmToPx, 0, false);
+      const sampleAt23Off0 = pCtx.getImageData(pcx + Math.round(23 * mmToPx), pcy, 1, 1).data;
+      const cacheUpdated = sampleAt23Off0[3] < 40;
+
+      // Part C: PDF Export parity at cutOffsetMm = +2
+      State.cutOffsetMm = 2;
+      const embeddedPngs = [];
+      const origEmbedPng = PDFLib.PDFDocument.prototype.embedPng;
+      PDFLib.PDFDocument.prototype.embedPng = function(bytes) {
+        embeddedPngs.push(bytes);
+        return origEmbedPng.call(this, bytes);
+      };
+      let capturedBlob = null;
+      const origDl = window.triggerRealDownload;
+      window.triggerRealDownload = (blob) => { capturedBlob = blob; };
+      try {
+        await window.downloadImpositionPDF();
+      } finally {
+        PDFLib.PDFDocument.prototype.embedPng = origEmbedPng;
+        window.triggerRealDownload = origDl;
+        State.cutContourEnabled = false;
+        State.cutOffsetMm = 0;
+        State.cutExportMode = '2page';
+        if (selExport) selExport.value = '2page';
+      }
+
+      let pdfHasRedBleed = false;
+      let pdfRgb = null;
+      if (embeddedPngs.length > 0) {
+        const bmp = await createImageBitmap(new Blob([embeddedPngs[0]], { type: 'image/png' }));
+        const ec = document.createElement('canvas');
+        ec.width = bmp.width; ec.height = bmp.height;
+        const ectx = ec.getContext('2d');
+        ectx.drawImage(bmp, 0, 0);
+        // Total canvas spans wMm + 2 * (bleedMm + cutOffsetMm) = 70 + 8 = 78 mm
+        const totalMm = wMm + 8;
+        const ecx = Math.round(ec.width / 2);
+        const ecy = Math.round(ec.height / 2);
+        const px = ectx.getImageData(ecx + Math.round((23 / totalMm) * ec.width), ecy, 1, 1).data;
+        pdfRgb = [px[0], px[1], px[2], px[3]];
+        pdfHasRedBleed = px[0] > 160 && px[1] < 80 && px[2] < 80 && px[3] > 240;
+      }
+
+      return {
+        ok: previewHasRedBleed && cacheUpdated && !!capturedBlob && pdfHasRedBleed,
+        previewRgb: [sampleAt23[0], sampleAt23[1], sampleAt23[2], sampleAt23[3]],
+        off0Alpha: sampleAt23Off0[3],
+        pdfRgb
+      };
+    });
+    record('Alpha PDF Preview & Export Bleed Parity', alphaParityCheck.ok, `previewRgb=${JSON.stringify(alphaParityCheck.previewRgb)}, off0Alpha=${alphaParityCheck.off0Alpha}, pdfRgb=${JSON.stringify(alphaParityCheck.pdfRgb)}`);
+
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
       const tc = document.getElementById('toastContainer');
