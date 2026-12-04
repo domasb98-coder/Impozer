@@ -12649,24 +12649,130 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
     for (const rawPts of loops) {
       if (rawPts.length < 3) continue;
 
-      // 5. 2-pass closed-loop Laplacian smoothing + RDP simplification + strict deduplication
-      let smoothed = rawPts;
-      for (let pass = 0; pass < 2; pass++) {
-        const len = smoothed.length;
-        const nextPts = new Array(len);
-        for (let i = 0; i < len; i++) {
-          const prev = smoothed[(i - 1 + len) % len];
-          const curr = smoothed[i];
-          const next = smoothed[(i + 1) % len];
-          nextPts[i] = {
-            x: 0.25 * prev.x + 0.5 * curr.x + 0.25 * next.x,
-            y: 0.25 * prev.y + 0.5 * curr.y + 0.25 * next.y
-          };
-        }
-        smoothed = nextPts;
+      // 5a. Strip any duplicate closing vertex before cyclic smoothing & fitting
+      let smoothed = rawPts.slice();
+      while (smoothed.length > 3) {
+        const f = smoothed[0], l = smoothed[smoothed.length - 1];
+        if (Math.hypot(f.x - l.x, f.y - l.y) < 1e-4) smoothed.pop();
+        else break;
       }
 
-      const simplified = rdpSimplify(smoothed, rdpTol);
+      // 5b. 3-pass non-shrinking cyclic Taubin smoothing (lambda=+0.5, mu=-0.53)
+      const taubinStep = (ptsArr, factor) => {
+        const len = ptsArr.length;
+        const out = new Array(len);
+        for (let i = 0; i < len; i++) {
+          const prev = ptsArr[(i - 1 + len) % len];
+          const curr = ptsArr[i];
+          const next = ptsArr[(i + 1) % len];
+          const lx = 0.5 * (prev.x + next.x) - curr.x;
+          const ly = 0.5 * (prev.y + next.y) - curr.y;
+          out[i] = { x: curr.x + factor * lx, y: curr.y + factor * ly };
+        }
+        return out;
+      };
+      for (let pass = 0; pass < 3; pass++) {
+        smoothed = taubinStep(smoothed, 0.5);
+        smoothed = taubinStep(smoothed, -0.53);
+      }
+
+      // 5c. Exact 4-node cubic Bezier circle snapping for clean plotter cuts
+      const mLen = smoothed.length;
+      if (mLen >= 12) {
+        const mmPts = new Array(mLen);
+        for (let i = 0; i < mLen; i++) {
+          mmPts[i] = {
+            x: ((smoothed[i].x + 0.5 - pad) / w) * widthMm,
+            y: ((smoothed[i].y + 0.5 - pad) / h) * heightMm
+          };
+        }
+        let sumW = 0, sumX = 0, sumY = 0;
+        for (let i = 0; i < mLen; i++) {
+          const p = mmPts[i];
+          const prev = mmPts[(i - 1 + mLen) % mLen];
+          const next = mmPts[(i + 1) % mLen];
+          const wt = 0.5 * (Math.hypot(p.x - prev.x, p.y - prev.y) + Math.hypot(next.x - p.x, next.y - p.y));
+          sumW += wt;
+          sumX += p.x * wt;
+          sumY += p.y * wt;
+        }
+        if (sumW > 1e-6) {
+          const cxMm = sumX / sumW;
+          const cyMm = sumY / sumW;
+          let sumR = 0;
+          for (let i = 0; i < mLen; i++) {
+            const p = mmPts[i];
+            const prev = mmPts[(i - 1 + mLen) % mLen];
+            const next = mmPts[(i + 1) % mLen];
+            const wt = 0.5 * (Math.hypot(p.x - prev.x, p.y - prev.y) + Math.hypot(next.x - p.x, next.y - p.y));
+            sumR += Math.hypot(p.x - cxMm, p.y - cyMm) * wt;
+          }
+          const meanR = sumR / sumW;
+          let maxDev = 0;
+          for (let i = 0; i < mLen; i++) {
+            const dev = Math.abs(Math.hypot(mmPts[i].x - cxMm, mmPts[i].y - cyMm) - meanR);
+            if (dev > maxDev) maxDev = dev;
+          }
+          if (meanR >= 2 && maxDev < Math.max(0.35, meanR * 0.015)) {
+            const ncx = cxMm / widthMm;
+            const ncy = cyMm / heightMm;
+            const nrx = meanR / widthMm;
+            const nry = meanR / heightMm;
+            const K = 0.5522847498;
+            const kx = K * nrx;
+            const ky = K * nry;
+            const circlePts = [
+              { x: ncx + nrx, y: ncy },
+              { x: ncx, y: ncy + nry },
+              { x: ncx - nrx, y: ncy },
+              { x: ncx, y: ncy - nry }
+            ];
+            circlePts.bezierSegments = [
+              { cp1x: ncx + nrx, cp1y: ncy + ky, cp2x: ncx + kx, cp2y: ncy + nry, x: ncx, y: ncy + nry },
+              { cp1x: ncx - kx, cp1y: ncy + nry, cp2x: ncx - nrx, cp2y: ncy + ky, x: ncx - nrx, y: ncy },
+              { cp1x: ncx - nrx, cp1y: ncy - ky, cp2x: ncx - kx, cp2y: ncy - nry, x: ncx, y: ncy - nry },
+              { cp1x: ncx + kx, cp1y: ncy - nry, cp2x: ncx + nrx, cp2y: ncy - ky, x: ncx + nrx, y: ncy }
+            ];
+            circlePts.isExactCircle = true;
+            circlePts.circleMm = { cx: cxMm, cy: cyMm, r: meanR };
+            allPaths.push(circlePts);
+            continue;
+          }
+        }
+      }
+
+      // 5d. Seam-free closed-loop RDP simplification (split at antipodal diameter points)
+      let idxA = 0, idxB = 0, maxD2 = -1;
+      for (let i = 1; i < smoothed.length; i++) {
+        const dx = smoothed[i].x - smoothed[0].x, dy = smoothed[i].y - smoothed[0].y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > maxD2) { maxD2 = d2; idxB = i; }
+      }
+      maxD2 = -1;
+      for (let i = 0; i < smoothed.length; i++) {
+        const dx = smoothed[i].x - smoothed[idxB].x, dy = smoothed[i].y - smoothed[idxB].y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > maxD2) { maxD2 = d2; idxA = i; }
+      }
+      let simplified;
+      if (idxA !== idxB) {
+        const half1 = [], half2 = [];
+        const sLen = smoothed.length;
+        for (let k = idxA; ; k = (k + 1) % sLen) {
+          half1.push(smoothed[k]);
+          if (k === idxB) break;
+        }
+        for (let k = idxB; ; k = (k + 1) % sLen) {
+          half2.push(smoothed[k]);
+          if (k === idxA) break;
+        }
+        const s1 = rdpSimplify(half1, rdpTol);
+        const s2 = rdpSimplify(half2, rdpTol);
+        simplified = s1.slice(0, -1).concat(s2.slice(0, -1));
+      } else {
+        simplified = rdpSimplify(smoothed, rdpTol);
+      }
+
       const deduped = [];
       for (let i = 0; i < simplified.length; i++) {
         const pt = simplified[i];
@@ -12674,12 +12780,12 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
           deduped.push(pt);
         }
       }
-      if (deduped.length > 3) {
+      while (deduped.length > 3) {
         const first = deduped[0];
         const last = deduped[deduped.length - 1];
         if (Math.hypot(last.x - first.x, last.y - first.y) < dedupTol) {
           deduped.pop();
-        }
+        } else break;
       }
       if (deduped.length < 3) continue;
 

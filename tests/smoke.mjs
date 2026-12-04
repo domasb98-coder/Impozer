@@ -427,7 +427,7 @@ async function run() {
         cx.arc(100, 100, 55, 0, Math.PI * 2);
         cx.fill();
         const pts = window.traceAlphaContour(c, { page: 1, offsetMm: 2, widthMm: 50, heightMm: 50 });
-        return pts ? { len: pts.length, hasBezier: Array.isArray(pts.bezierSegments) && pts.bezierSegments.length > 8 } : null;
+        return pts ? { len: pts.length, isCircle: Boolean(pts.isExactCircle), hasBezier: Array.isArray(pts.bezierSegments) && (pts.isExactCircle ? pts.bezierSegments.length === 4 : pts.bezierSegments.length > 8) } : null;
       };
       const tRes = runShape(null);
       const wRes = runShape('#faf9f6');
@@ -444,7 +444,7 @@ async function run() {
       const mPts = window.traceAlphaContour(mc, { page: 1, offsetMm: 1, widthMm: 50, heightMm: 50 });
       const islands = mPts && Array.isArray(mPts.paths) ? mPts.paths.length : 0;
 
-      const ok = Boolean(tRes && tRes.len > 8 && tRes.hasBezier && wRes && wRes.len > 8 && wRes.hasBezier && islands === 2);
+      const ok = Boolean(tRes && (tRes.isCircle ? tRes.len === 4 : tRes.len > 8) && tRes.hasBezier && wRes && (wRes.isCircle ? wRes.len === 4 : wRes.len > 8) && wRes.hasBezier && islands === 2);
       return { ok, tLen: tRes?.len || 0, wLen: wRes?.len || 0, islands };
     });
     record(
@@ -1045,6 +1045,64 @@ async function run() {
       };
     });
     record('White-Box Trap EDT Auto-Bleed', whiteBoxBleedCheck.ok, `shapeRgb=${JSON.stringify(whiteBoxBleedCheck.shapeRgb)}, boxRgb=${JSON.stringify(whiteBoxBleedCheck.boxRgb)}, pdfSample=${JSON.stringify(whiteBoxBleedCheck.pdfSample)}, edgeLuma=${whiteBoxBleedCheck.maxCanvasEdgeLuma}/${whiteBoxBleedCheck.maxPdfEdgeLuma}, drawPageCalls=${whiteBoxBleedCheck.drawPageCalls}`);
+
+    // 5e6. Circular CutContour Seam Continuity & Radial Accuracy (4-node exact Bezier circle)
+    const circleCurveCheck = await page.evaluate(() => {
+      const wMm = 70, hMm = 70, pxPerMm = 6;
+      const c = document.createElement('canvas');
+      c.width = wMm * pxPerMm; c.height = hMm * pxPerMm;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.beginPath();
+      ctx.arc(c.width / 2, c.height / 2, 22 * pxPerMm, 0, Math.PI * 2);
+      ctx.fillStyle = '#111111';
+      ctx.fill();
+
+      const pts = window.traceAlphaContour(c, { page: 1, offsetMm: 1, widthMm: wMm, heightMm: hMm });
+      if (!pts || !Array.isArray(pts.bezierSegments) || pts.bezierSegments.length !== 4) {
+        return { ok: false, segs: pts?.bezierSegments?.length || 0 };
+      }
+      const segs = pts.bezierSegments;
+      const cx = pts.circleMm ? pts.circleMm.cx : wMm / 2;
+      const cy = pts.circleMm ? pts.circleMm.cy : hMm / 2;
+      const expectedR = 23; // 22mm + 1mm offset
+      const actualR = pts.circleMm ? pts.circleMm.r : 0;
+
+      // Evaluate 25 samples per Bezier segment in mm space and measure max radial deviation
+      let maxRadDevMm = 0;
+      for (let i = 0; i < segs.length; i++) {
+        const prevEnd = segs[(i - 1 + segs.length) % segs.length];
+        const s = segs[i];
+        const x0 = prevEnd.x * wMm, y0 = prevEnd.y * hMm;
+        const x1 = s.cp1x * wMm, y1 = s.cp1y * hMm;
+        const x2 = s.cp2x * wMm, y2 = s.cp2y * hMm;
+        const x3 = s.x * wMm, y3 = s.y * hMm;
+        for (let k = 0; k <= 25; k++) {
+          const t = k / 25, mt = 1 - t;
+          const bx = mt*mt*mt*x0 + 3*mt*mt*t*x1 + 3*mt*t*t*x2 + t*t*t*x3;
+          const by = mt*mt*mt*y0 + 3*mt*mt*t*y1 + 3*mt*t*t*y2 + t*t*t*y3;
+          const dev = Math.abs(Math.hypot(bx - cx, by - cy) - actualR);
+          if (dev > maxRadDevMm) maxRadDevMm = dev;
+        }
+      }
+
+      // Check C1 tangent continuity across the 3 o'clock seam (segs[3] incoming vs segs[0] outgoing)
+      const sLast = segs[segs.length - 1];
+      const sFirst = segs[0];
+      const inTx = (sLast.x - sLast.cp2x) * wMm, inTy = (sLast.y - sLast.cp2y) * hMm;
+      const outTx = (sFirst.cp1x - sLast.x) * wMm, outTy = (sFirst.cp1y - sLast.y) * hMm;
+      const seamDot = (inTx * outTx + inTy * outTy) / ((Math.hypot(inTx, inTy) * Math.hypot(outTx, outTy)) || 1);
+
+      return {
+        ok: Boolean(pts.isExactCircle) && segs.length === 4 && maxRadDevMm < 0.1 && seamDot > 0.9999 && Math.abs(actualR - expectedR) < 0.4,
+        segs: segs.length,
+        maxRadDevMm: +maxRadDevMm.toFixed(4),
+        seamDot: +seamDot.toFixed(6),
+        rMm: +actualR.toFixed(2)
+      };
+    });
+    record('Circular CutContour Seam & Accuracy', circleCurveCheck.ok, `segs=${circleCurveCheck.segs}, maxRadDev=${circleCurveCheck.maxRadDevMm}mm, seamDot=${circleCurveCheck.seamDot}, r=${circleCurveCheck.rMm}mm`);
 
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
