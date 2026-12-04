@@ -13449,8 +13449,9 @@ window.downloadImpositionPDF = async function() {
       const slotW_pt = slot.width * ptPerMm;
       const slotH_pt = slot.height * ptPerMm;
       const pageMeta = (State.pdfPages || []).find(p => p.pageNumber === slot.page);
-      const srcRotCcw = (pageMeta && pageMeta.sourceRotation) ? ((360 - pageMeta.sourceRotation) % 360) : 0;
-      const rot = ((Number(slot.rotation || 0) + Number(State.globalRot || 0) + srcRotCcw) % 360 + 360) % 360;
+      const slotRot = ((Number(slot.rotation || 0) + Number(State.globalRot || 0)) % 360 + 360) % 360;
+      const srcRot = ((Number(pageMeta?.sourceRotation || 0)) % 360 + 360) % 360;
+      const pdfRawRot = (slotRot + srcRot) % 360;
 
       const assetObj = await getEmbeddedAssetForPage(slot.page);
       if (assetObj) {
@@ -13465,7 +13466,7 @@ window.downloadImpositionPDF = async function() {
               bottom: State.bleedAsymmetric ? (Number(State.bleedBottom) || 0) : bMm,
               left: State.bleedAsymmetric ? (Number(State.bleedLeft) || 0) : bMm
             };
-            const isQuarterRot = (rot === 90 || rot === 270);
+            const isQuarterRot = (slotRot === 90 || slotRot === 270);
             const srcTrimW = isQuarterRot ? slot.height : slot.width;
             const srcTrimH = isQuarterRot ? slot.width : slot.height;
             const isAlphaShape = (State.contourMode !== 'box') && (State.cutContourEnabled || window.hasTransparentEdges(cachedImg, slot.page));
@@ -13481,13 +13482,13 @@ window.downloadImpositionPDF = async function() {
               }
               const bLPt = bObj.left * ptPerMm, bRPt = bObj.right * ptPerMm;
               const bTPt = bObj.top * ptPerMm, bBPt = bObj.bottom * ptPerMm;
-              drawAssetRotated(targetPage, { kind: 'image', asset: bleedPng }, slotX_pt - bLPt, slotY_pt - bBPt, slotW_pt + bLPt + bRPt, slotH_pt + bTPt + bBPt, rot);
+              drawAssetRotated(targetPage, { kind: 'image', asset: bleedPng }, slotX_pt - bLPt, slotY_pt - bBPt, slotW_pt + bLPt + bRPt, slotH_pt + bTPt + bBPt, slotRot);
               if (isAlphaShape) drawnAlphaComposite = true;
             }
           }
         }
         if (!drawnAlphaComposite) {
-          drawAssetRotated(targetPage, assetObj, slotX_pt, slotY_pt, slotW_pt, slotH_pt, rot);
+          drawAssetRotated(targetPage, assetObj, slotX_pt, slotY_pt, slotW_pt, slotH_pt, assetObj.kind === 'pdf' ? pdfRawRot : slotRot);
         }
       } else {
         targetPage.drawRectangle({
@@ -13533,6 +13534,7 @@ window.downloadImpositionPDF = async function() {
 
   try {
     let exportedPagesCount = 0;
+    const contourByPage = new Map();
 
     for (let sheetIdx = 0; sheetIdx < totalSheets; sheetIdx++) {
       const progressTxt = isEn
@@ -13544,7 +13546,7 @@ window.downloadImpositionPDF = async function() {
       const frontSlots = allActiveSlots.filter(s => (Number(s.sheetIndex) || 0) === sheetIdx && (s.side || 'front') === 'front');
       const backSlots = allActiveSlots.filter(s => (Number(s.sheetIndex) || 0) === sheetIdx && s.side === 'back');
 
-      const drawCutSlotsOnPage = (targetDoc, targetCutPage, slotsList) => {
+      const drawCutSlotsOnPage = async (targetDoc, targetCutPage, slotsList) => {
         const hasSpot = registerSpotColorOnPage(targetDoc, targetCutPage, spotColorName);
         const setSpotOrRgb = () => (hasSpot && PDFLib.PDFOperator && PDFLib.PDFName && PDFLib.PDFNumber)
           ? [
@@ -13554,15 +13556,36 @@ window.downloadImpositionPDF = async function() {
           : [PDFLib.setStrokingColor(rgb(1, 0, 1))];
 
         const isLockedCut = Boolean(State.lockCutToImage && State.lockedCutContour);
-        if (!isLockedCut && State.contourMode !== 'box' && (!State.cachedContourPoints || State.cachedContourPoints.length < 3)) {
-          const firstSlotPage = slotsList[0]?.page || 1;
-          const cachedImg = (typeof touchBitmapCacheLru === 'function') ? touchBitmapCacheLru(firstSlotPage) : State.pageRenderCache[firstSlotPage];
-          if (cachedImg && typeof window.updateCachedAlphaContour === 'function') {
-            window.updateCachedAlphaContour(cachedImg, firstSlotPage);
+        if (!isLockedCut && State.contourMode !== 'box') {
+          for (const slot of slotsList) {
+            const pNum = slot.page || 1;
+            if (contourByPage.has(pNum)) continue;
+            let cachedImg = (typeof touchBitmapCacheLru === 'function') ? touchBitmapCacheLru(pNum) : State.pageRenderCache[pNum];
+            if (!cachedImg && typeof _executeRenderPdfPage === 'function') {
+              try { await _executeRenderPdfPage(pNum); } catch (_) {}
+              cachedImg = (typeof touchBitmapCacheLru === 'function') ? touchBitmapCacheLru(pNum) : State.pageRenderCache[pNum];
+            }
+            if (cachedImg && typeof window.traceAlphaContour === 'function') {
+              const sRot = (((Number(slot.rotation ?? State.globalRot ?? 0)) % 360) + 360) % 360;
+              const isQ = (sRot === 90 || sRot === 270);
+              const sW = isQ ? slot.height : slot.width;
+              const sH = isQ ? slot.width : slot.height;
+              const pts = window.traceAlphaContour(cachedImg, {
+                page: pNum,
+                offsetMm: Number(State.cutOffsetMm) || 0,
+                widthMm: sW,
+                heightMm: sH
+              });
+              contourByPage.set(pNum, pts || null);
+            } else {
+              contourByPage.set(pNum, null);
+            }
           }
         }
-        const alphaPts = isLockedCut ? State.lockedCutContour : State.cachedContourPoints;
         slotsList.forEach(slot => {
+          const alphaPts = isLockedCut
+            ? State.lockedCutContour
+            : (contourByPage.get(slot.page || 1) || State.cachedContourPoints);
           const slotX_pt = slot.x * ptPerMm;
           const slotY_pt = (sheetH - slot.y - slot.height) * ptPerMm;
           const slotW_pt = slot.width * ptPerMm;
@@ -13667,7 +13690,7 @@ window.downloadImpositionPDF = async function() {
         frontPageRef = outPdf.addPage([sheetW_pt, sheetH_pt]);
         await renderSideToPdfPage(frontPageRef, frontSlots);
         if (exportCut && cutExportMode === 'combined') {
-          drawCutSlotsOnPage(outPdf, frontPageRef, frontSlots);
+          await drawCutSlotsOnPage(outPdf, frontPageRef, frontSlots);
         }
         exportedPagesCount++;
       }
@@ -13682,7 +13705,7 @@ window.downloadImpositionPDF = async function() {
         const targetCutDoc = (cutExportMode === 'separate' && cutPdf) ? cutPdf : outPdf;
         const cutPage = targetCutDoc.addPage([sheetW_pt, sheetH_pt]);
         drawOpticalMarks(cutPage);
-        drawCutSlotsOnPage(targetCutDoc, cutPage, frontSlots);
+        await drawCutSlotsOnPage(targetCutDoc, cutPage, frontSlots);
         if (targetCutDoc === outPdf) exportedPagesCount++;
       }
 

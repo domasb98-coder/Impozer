@@ -810,6 +810,89 @@ async function run() {
     });
     record('Repeat Set + Auto-Fit Max', repeatSetCheck.ok, `mixed=${repeatSetCheck.mixedCount}, uniform=${repeatSetCheck.uniCount}, opaqueRectPts=${repeatSetCheck.opaqueRectPts}, gOk=${repeatSetCheck.gOk}, mOk=${repeatSetCheck.mOk}, bOk=${repeatSetCheck.bOk}`);
 
+    // 5e4. Combined 1-Page PDF export: /Rotate 90 P.2 full scale + per-page alpha CutContour on P.4
+    const combinedPdfCheck = await page.evaluate(async () => {
+      const mmToPt = 72 / 25.4;
+      const doc = await PDFLib.PDFDocument.create();
+      // P1: 90x50 opaque rect
+      const p1 = doc.addPage([90 * mmToPt, 50 * mmToPt]);
+      p1.drawRectangle({ x: 0, y: 0, width: 90 * mmToPt, height: 50 * mmToPt, color: PDFLib.rgb(0.1, 0.2, 0.6) });
+      // P2: 90x50 raw with /Rotate 90 (effective 50x90 portrait)
+      const p2 = doc.addPage([90 * mmToPt, 50 * mmToPt]);
+      p2.setRotation(PDFLib.degrees(90));
+      p2.drawRectangle({ x: 0, y: 0, width: 90 * mmToPt, height: 50 * mmToPt, color: PDFLib.rgb(0.1, 0.6, 0.2) });
+      // P3: 105x148 opaque rect
+      const p3 = doc.addPage([105 * mmToPt, 148 * mmToPt]);
+      p3.drawRectangle({ x: 0, y: 0, width: 105 * mmToPt, height: 148 * mmToPt, color: PDFLib.rgb(0.6, 0.2, 0.1) });
+      // P4: 85x55 transparent background with centered red circle
+      const p4 = doc.addPage([85 * mmToPt, 55 * mmToPt]);
+      p4.drawCircle({ x: 42.5 * mmToPt, y: 27.5 * mmToPt, size: 18 * mmToPt, color: PDFLib.rgb(0.9, 0.1, 0.1) });
+
+      const file = new File([await doc.save()], '04_multipage_mixed_sizes_rotations.pdf', { type: 'application/pdf' });
+      await window.handleFileUpload([file]);
+      document.getElementById('importCropModal')?.classList.add('hidden');
+      State.sheetPreset = 'SRA3'; State.sheetWidth = 320; State.sheetHeight = 450;
+      State.bleedMm = 0; State.gutterX = 2; State.gutterY = 2;
+      State.mode = 'repeat_set'; State.impositionMode = 'repeat_set';
+      if (window.state) { state.mode = 'repeat_set'; state.impositionMode = 'repeat_set'; }
+      State.cutContourEnabled = true; State.contourMode = 'shape'; State.cutOffsetMm = 1;
+      State.cutExportMode = 'combined';
+      const selExport = document.getElementById('selectCutExportMode');
+      if (selExport) selExport.value = 'combined';
+      const selContour = document.getElementById('selectContourMode');
+      if (selContour) selContour.value = 'shape';
+      if (typeof recalculateImposition === 'function') recalculateImposition();
+
+      // Spy on PDFPage.prototype.drawPage to verify P2 scale is ~1.0 (not ~0.555 squished strip)
+      const origDrawPage = PDFLib.PDFPage.prototype.drawPage;
+      let minScaleSeen = Infinity;
+      PDFLib.PDFPage.prototype.drawPage = function(emb, opts) {
+        if (opts && typeof opts.xScale === 'number') minScaleSeen = Math.min(minScaleSeen, opts.xScale);
+        return origDrawPage.call(this, emb, opts);
+      };
+
+      let capturedBlob = null;
+      const origDl = window.triggerRealDownload;
+      window.triggerRealDownload = (blob) => { capturedBlob = blob; };
+      try {
+        await window.downloadImpositionPDF();
+      } finally {
+        PDFLib.PDFPage.prototype.drawPage = origDrawPage;
+        window.triggerRealDownload = origDl;
+        State.cutContourEnabled = false;
+        State.cutExportMode = '2page';
+        if (selExport) selExport.value = '2page';
+      }
+      if (!capturedBlob) return { ok: false, reason: 'no blob' };
+      const buf = await capturedBlob.arrayBuffer();
+      const outDoc = await PDFLib.PDFDocument.load(buf);
+      const pg = outDoc.getPages()[0];
+      const contents = pg.node.Contents();
+      const streams = typeof contents.asArray === 'function'
+        ? contents.asArray().map(ref => outDoc.context.lookup(ref))
+        : [outDoc.context.lookup(contents)];
+      const csStr = (await Promise.all(streams.map(async (s) => {
+        if (!s) return '';
+        const raw = typeof s.getContents === 'function' ? s.getContents() : s.contents;
+        if (!raw) return '';
+        const filter = s.dict && typeof s.dict.get === 'function' ? String(s.dict.get(PDFLib.PDFName.of('Filter')) || '') : '';
+        if (filter.includes('FlateDecode') && typeof DecompressionStream !== 'undefined') {
+          const ds = new DecompressionStream('deflate');
+          const decomp = await new Response(new Blob([raw]).stream().pipeThrough(ds)).arrayBuffer();
+          return new TextDecoder('latin1').decode(decomp);
+        }
+        return new TextDecoder('latin1').decode(raw);
+      }))).join('\n');
+      const hasSpot = csStr.includes('/CS_CutContour CS') && csStr.includes('1 SCN');
+      const bezierCount = (csStr.match(/\sc\b/g) || []).length;
+      return {
+        ok: hasSpot && bezierCount >= 12 && minScaleSeen >= 0.95,
+        minScale: Number.isFinite(minScaleSeen) ? +minScaleSeen.toFixed(3) : 0,
+        bezierCount
+      };
+    });
+    record('Combined PDF Rotate & Per-Page CutContour', combinedPdfCheck.ok, `minScale=${combinedPdfCheck.minScale}, bezierCurves=${combinedPdfCheck.bezierCount}`);
+
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
       const tc = document.getElementById('toastContainer');
