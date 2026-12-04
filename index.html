@@ -4219,7 +4219,7 @@ function recalculateImposition() {
     }
 
     if (isRepeatSet && packSourceItems.length > 0) {
-      // Pack maximum complete sets [P1..PN] onto 1 sheet (with 0/90 best-fit orientation), never overlapping or overflowing margins
+      // MaxRects 2D bin-packer (multi-heuristic BSSF/BAF + 0/90 rotation) for maximum complete sets on 1 sheet
       const effBleed = (State.bleedArtwork && (Number(State.bleedMm) || 0) > 0) ? Number(State.bleedMm) : 0;
       const plotterSafe = State.plotterMarks ? ((Number(State.plotterMarkOffsetMm) || 8) + (Number(State.plotterMarkSizeMm) || 4)) : 0;
       const safeL = Math.max(marginLeft, plotterSafe, effBleed);
@@ -4228,48 +4228,89 @@ function recalculateImposition() {
       const safeB = Math.max(marginBottom, plotterSafe, effBleed);
       const usableW = Math.max(10, sheetW - safeL - safeR);
       const usableH = Math.max(10, sheetH - safeT - safeB);
-      const chkCropMarksEl = document.getElementById('checkCropMarks');
-      const cropMarksActive = chkCropMarksEl ? Boolean(chkCropMarksEl.checked) : (state.marksEnabled !== false && State.cropMarks !== false);
-      const stripGutY = cropMarksActive ? Math.max(6, gutY) : gutY;
-      const stepGutX = Math.max(gutX, 2 * effBleed);
-      const stepGutY = Math.max(stripGutY, 2 * effBleed);
+      const clipToGutter = (State.clipBleedToGutter !== false);
+      const stepGutX = clipToGutter ? gutX : Math.max(gutX, 2 * effBleed);
+      const stepGutY = clipToGutter ? gutY : Math.max(gutY, 2 * effBleed);
 
-      const tryPackSetsOnOneSheet = (numSets) => {
-        const items = [];
-        for (let rep = 0; rep < numSets; rep++) {
-          for (let idx = 0; idx < packSourceItems.length; idx++) {
-            const pair = packSourceItems[idx];
-            const p = pair.front;
-            const rot0 = resolveItemRotation(p.pageNumber, p.rotation || baseRot);
-            const isR90 = (rot0 === 90 || rot0 === 270);
-            let w0 = isR90 ? p.height : p.width;
-            let h0 = isR90 ? p.width : p.height;
-            let bestRot = rot0;
-            if (h0 > w0 && h0 <= usableW && w0 <= usableH) {
-              const tmp = w0; w0 = h0; h0 = tmp;
-              bestRot = (rot0 + 90) % 360;
-            }
-            items.push({ front: p, back: pair.back, rot: bestRot, slotW: w0, slotH: h0, origIdx: rep * packSourceItems.length + idx });
-          }
-        }
-        items.sort((a, b) => (Math.round(b.slotH * 10) - Math.round(a.slotH * 10)) || (Math.round(b.slotW * 10) - Math.round(a.slotW * 10)) || (a.origIdx - b.origIdx));
-        let cx = safeL, cy = safeT, rowH = 0;
+      const runMaxRects = (items, heuristic) => {
+        const binW = usableW + stepGutX;
+        const binH = usableH + stepGutY;
+        let freeRects = [{ x: 0, y: 0, w: binW, h: binH }];
         const placed = [];
+
         for (let i = 0; i < items.length; i++) {
           const it = items[i];
-          if (cx > safeL && cx + it.slotW > sheetW - safeR + 0.01) {
-            cx = safeL;
-            cy += rowH + stepGutY;
-            rowH = 0;
+          const w0 = it.baseW + stepGutX, h0 = it.baseH + stepGutY;
+          const w1 = it.baseH + stepGutX, h1 = it.baseW + stepGutY;
+          let bestScore1 = Infinity, bestScore2 = Infinity;
+          let bestNode = null;
+
+          for (let f = 0; f < freeRects.length; f++) {
+            const fr = freeRects[f];
+            // Try 0°
+            if (w0 <= fr.w + 0.01 && h0 <= fr.h + 0.01) {
+              const remX = Math.abs(fr.w - w0), remY = Math.abs(fr.h - h0);
+              const s1 = heuristic === 'baf' ? (fr.w * fr.h - w0 * h0) : Math.min(remX, remY);
+              const s2 = heuristic === 'baf' ? Math.min(remX, remY) : Math.max(remX, remY);
+              if (s1 < bestScore1 - 1e-4 || (Math.abs(s1 - bestScore1) <= 1e-4 && s2 < bestScore2)) {
+                bestScore1 = s1; bestScore2 = s2;
+                bestNode = { x: fr.x, y: fr.y, pw: w0, ph: h0, slotW: it.baseW, slotH: it.baseH, rot: it.rot0 };
+              }
+            }
+            // Try 90°
+            if (Math.abs(it.baseW - it.baseH) > 0.1 && w1 <= fr.w + 0.01 && h1 <= fr.h + 0.01) {
+              const remX = Math.abs(fr.w - w1), remY = Math.abs(fr.h - h1);
+              const s1 = heuristic === 'baf' ? (fr.w * fr.h - w1 * h1) : Math.min(remX, remY);
+              const s2 = heuristic === 'baf' ? Math.min(remX, remY) : Math.max(remX, remY);
+              if (s1 < bestScore1 - 1e-4 || (Math.abs(s1 - bestScore1) <= 1e-4 && s2 < bestScore2)) {
+                bestScore1 = s1; bestScore2 = s2;
+                bestNode = { x: fr.x, y: fr.y, pw: w1, ph: h1, slotW: it.baseH, slotH: it.baseW, rot: (it.rot0 + 90) % 360 };
+              }
+            }
           }
-          if (cx + it.slotW > sheetW - safeR + 0.01 || cy + it.slotH > sheetH - safeB + 0.01) {
-            return null;
+          if (!bestNode) return null;
+
+          placed.push({
+            front: it.front,
+            back: it.back,
+            rot: bestNode.rot,
+            slotW: bestNode.slotW,
+            slotH: bestNode.slotH,
+            x: safeL + bestNode.x,
+            y: safeT + bestNode.y
+          });
+
+          // Split overlapping free rects
+          const nextFree = [];
+          const ux = bestNode.x, uy = bestNode.y, uw = bestNode.pw, uh = bestNode.ph;
+          for (let f = 0; f < freeRects.length; f++) {
+            const fr = freeRects[f];
+            if (ux >= fr.x + fr.w - 1e-4 || ux + uw <= fr.x + 1e-4 || uy >= fr.y + fr.h - 1e-4 || uy + uh <= fr.y + 1e-4) {
+              nextFree.push(fr);
+              continue;
+            }
+            if (ux > fr.x + 1e-4) nextFree.push({ x: fr.x, y: fr.y, w: ux - fr.x, h: fr.h });
+            if (ux + uw < fr.x + fr.w - 1e-4) nextFree.push({ x: ux + uw, y: fr.y, w: (fr.x + fr.w) - (ux + uw), h: fr.h });
+            if (uy > fr.y + 1e-4) nextFree.push({ x: fr.x, y: fr.y, w: fr.w, h: uy - fr.y });
+            if (uy + uh < fr.y + fr.h - 1e-4) nextFree.push({ x: fr.x, y: uy + uh, w: fr.w, h: (fr.y + fr.h) - (uy + uh) });
           }
-          placed.push({ ...it, x: cx, y: cy });
-          cx += it.slotW + stepGutX;
-          if (it.slotH > rowH) rowH = it.slotH;
+          // Prune contained free rects
+          freeRects = [];
+          for (let a = 0; a < nextFree.length; a++) {
+            const ra = nextFree[a];
+            let contained = false;
+            for (let b = 0; b < nextFree.length; b++) {
+              if (a === b) continue;
+              const rb = nextFree[b];
+              if (ra.x >= rb.x - 1e-4 && ra.y >= rb.y - 1e-4 && ra.x + ra.w <= rb.x + rb.w + 1e-4 && ra.y + ra.h <= rb.y + rb.h + 1e-4) {
+                if (b < a || ra.w < rb.w - 1e-4 || ra.h < rb.h - 1e-4) { contained = true; break; }
+              }
+            }
+            if (!contained) freeRects.push(ra);
+          }
         }
-        // Strict pairwise AABB overlap + bounds guard
+
+        // Strict pairwise AABB overlap + printable bounds guard
         for (let i = 0; i < placed.length; i++) {
           const a = placed[i];
           if (a.x < safeL - 0.05 || a.y < safeT - 0.05 || a.x + a.slotW > sheetW - safeR + 0.05 || a.y + a.slotH > sheetH - safeB + 0.05) {
@@ -4285,8 +4326,55 @@ function recalculateImposition() {
         return placed;
       };
 
-      const setArea = packSourceItems.reduce((acc, pr) => acc + ((Number(pr.front.width) || 10) + stepGutX) * ((Number(pr.front.height) || 10) + stepGutY), 0);
-      const maxPossibleSets = Math.min(40, Math.max(1, Math.floor((usableW * usableH) / Math.max(100, setArea)) + 2));
+      const tryPackSetsOnOneSheet = (numSets) => {
+        const rawItems = [];
+        for (let rep = 0; rep < numSets; rep++) {
+          for (let idx = 0; idx < packSourceItems.length; idx++) {
+            const pair = packSourceItems[idx];
+            const p = pair.front;
+            const rot0 = resolveItemRotation(p.pageNumber, p.rotation || baseRot);
+            const isR90 = (rot0 === 90 || rot0 === 270);
+            rawItems.push({
+              front: p,
+              back: pair.back,
+              rot0,
+              baseW: isR90 ? p.height : p.width,
+              baseH: isR90 ? p.width : p.height,
+              origIdx: rep * packSourceItems.length + idx
+            });
+          }
+        }
+        const sorters = [
+          (a, b) => (Math.max(b.baseW, b.baseH) - Math.max(a.baseW, a.baseH)) || (b.baseW * b.baseH - a.baseW * a.baseH),
+          (a, b) => (b.baseW * b.baseH - a.baseW * a.baseH) || (Math.max(b.baseW, b.baseH) - Math.max(a.baseW, a.baseH)),
+          (a, b) => ((b.baseW + b.baseH) - (a.baseW + a.baseH)) || (b.baseW * b.baseH - a.baseW * a.baseH)
+        ];
+        const heuristics = ['bssf', 'baf'];
+        let bestPlaced = null;
+        let bestBBoxArea = Infinity;
+        for (let si = 0; si < sorters.length; si++) {
+          const sorted = rawItems.slice().sort(sorters[si]);
+          for (let hi = 0; hi < heuristics.length; hi++) {
+            const res = runMaxRects(sorted, heuristics[hi]);
+            if (res) {
+              let mx = 0, my = 0;
+              for (let k = 0; k < res.length; k++) {
+                if (res[k].x + res[k].slotW > mx) mx = res[k].x + res[k].slotW;
+                if (res[k].y + res[k].slotH > my) my = res[k].y + res[k].slotH;
+              }
+              const bboxArea = (mx - safeL) * (my - safeT);
+              if (bboxArea < bestBBoxArea) {
+                bestBBoxArea = bboxArea;
+                bestPlaced = res;
+              }
+            }
+          }
+        }
+        return bestPlaced;
+      };
+
+      const setArea = packSourceItems.reduce((acc, pr) => acc + (Number(pr.front.width) || 10) * (Number(pr.front.height) || 10), 0);
+      const maxPossibleSets = Math.min(40, Math.max(1, Math.floor((usableW * usableH) / Math.max(100, setArea)) + 1));
       let bestPlaced = null;
       let bestSets = 0;
       for (let k = 1; k <= maxPossibleSets; k++) {
