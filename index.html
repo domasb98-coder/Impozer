@@ -6065,16 +6065,30 @@ window.buildAutoBleedCanvas = function(cachedImg, bleedObj, trimWMm, trimHMm, is
   if (!octx) return null;
 
   if (isAlphaShape) {
-    // Strip semi-transparent shadow/anti-aliased fringe (alpha < 245) and erode 1px inward so pure inner color is dilated
-    const solidSrc = document.createElement('canvas');
-    solidSrc.width = sw;
-    solidSrc.height = sh;
-    const sctx = solidSrc.getContext('2d', { willReadFrequently: true });
-    if (sctx) {
-      sctx.drawImage(cachedImg, 0, 0, sw, sh);
-      const imgData = sctx.getImageData(0, 0, sw, sh);
-      const px = imgData.data;
-      const nPx = sw * sh;
+    // Nearest-opaque-pixel Euclidean Distance Transform (2-pass Dead Reckoning EDT)
+    // Eliminates sawtooth angular stamping and prevents interior colors from leaking across borders
+    const maxEdtDim = 1600;
+    const edtScale = Math.max(cw, ch) > maxEdtDim ? (maxEdtDim / Math.max(cw, ch)) : 1;
+    const ew = Math.max(4, Math.round(cw * edtScale));
+    const eh = Math.max(4, Math.round(ch * edtScale));
+    const ebL = Math.round(bLeftPx * edtScale);
+    const ebT = Math.round(bTopPx * edtScale);
+    const esw = Math.max(1, Math.round(sw * edtScale));
+    const esh = Math.max(1, Math.round(sh * edtScale));
+
+    const workCanvas = edtScale === 1 ? out : document.createElement('canvas');
+    if (edtScale !== 1) {
+      workCanvas.width = ew;
+      workCanvas.height = eh;
+    }
+    const wctx = workCanvas.getContext('2d', { willReadFrequently: true });
+    if (wctx) {
+      wctx.clearRect(0, 0, ew, eh);
+      wctx.drawImage(cachedImg, ebL, ebT, esw, esh);
+      const srcImgData = wctx.getImageData(0, 0, ew, eh);
+      const px = srcImgData.data;
+      const nPx = ew * eh;
+
       const solidMask = new Uint8Array(nPx);
       let solidCount = 0;
       for (let i = 0; i < nPx; i++) {
@@ -6083,37 +6097,183 @@ window.buildAutoBleedCanvas = function(cachedImg, bleedObj, trimWMm, trimHMm, is
           solidCount++;
         }
       }
-      if (solidCount > 0) {
-        for (let y = 0; y < sh; y++) {
-          for (let x = 0; x < sw; x++) {
-            const idx = y * sw + x;
-            const keep = solidMask[idx] === 1 &&
-              (x === 0 || solidMask[idx - 1] === 1) &&
-              (x === sw - 1 || solidMask[idx + 1] === 1) &&
-              (y === 0 || solidMask[idx - sw] === 1) &&
-              (y === sh - 1 || solidMask[idx + sw] === 1);
-            px[idx * 4 + 3] = keep ? 255 : 0;
+      if (solidCount === 0) {
+        for (let i = 0; i < nPx; i++) {
+          if (px[i * 4 + 3] >= 200) {
+            solidMask[i] = 1;
+            solidCount++;
           }
         }
-      } else {
-        for (let i = 0; i < px.length; i += 4) {
-          px[i + 3] = px[i + 3] >= 200 ? 255 : 0;
+      }
+
+      // Erode solid mask inward by 1px to avoid sampling dark shadow-blended anti-aliased edge pixels
+      const seedMask = new Uint8Array(nPx);
+      let seedCount = 0;
+      if (solidCount > 0) {
+        for (let y = 1; y < eh - 1; y++) {
+          const row = y * ew;
+          for (let x = 1; x < ew - 1; x++) {
+            const idx = row + x;
+            if (
+              solidMask[idx] === 1 &&
+              solidMask[idx - 1] === 1 &&
+              solidMask[idx + 1] === 1 &&
+              solidMask[idx - ew] === 1 &&
+              solidMask[idx + ew] === 1
+            ) {
+              seedMask[idx] = 1;
+              seedCount++;
+            }
+          }
+        }
+        if (seedCount === 0) {
+          seedMask.set(solidMask);
+          seedCount = solidCount;
         }
       }
-      sctx.putImageData(imgData, 0, 0);
-    }
-    const stampImg = sctx ? solidSrc : cachedImg;
-    const rPx = Math.max(1, Math.max(bTopPx, bRightPx, bBottomPx, bLeftPx));
-    const steps = 16;
-    const stepD = Math.max(1, Math.floor(rPx / 6));
-    for (let d = rPx; d >= 1; d -= stepD) {
-      for (let s = 0; s < steps; s++) {
-        const ang = (s * Math.PI * 2) / steps;
-        octx.drawImage(stampImg, bLeftPx + Math.cos(ang) * d, bTopPx + Math.sin(ang) * d, sw, sh);
+
+      if (seedCount > 0) {
+        const INF = 1e9;
+        const SQRT2 = 1.41421356;
+        const dist = new Float32Array(nPx);
+        const nearX = new Int32Array(nPx);
+        const nearY = new Int32Array(nPx);
+
+        for (let y = 0; y < eh; y++) {
+          const row = y * ew;
+          for (let x = 0; x < ew; x++) {
+            const idx = row + x;
+            if (seedMask[idx] === 1) {
+              dist[idx] = 0;
+              nearX[idx] = x;
+              nearY[idx] = y;
+            } else {
+              dist[idx] = INF;
+              nearX[idx] = -1;
+              nearY[idx] = -1;
+            }
+          }
+        }
+
+        // Forward pass
+        for (let y = 0; y < eh; y++) {
+          const row = y * ew;
+          for (let x = 0; x < ew; x++) {
+            const idx = row + x;
+            let d = dist[idx];
+            if (d === 0) continue;
+            let nx = nearX[idx];
+            let ny = nearY[idx];
+
+            if (x > 0) {
+              const nb = idx - 1;
+              if (dist[nb] + 1 < d) {
+                const sx = nearX[nb], sy = nearY[nb];
+                const nd = Math.hypot(x - sx, y - sy);
+                if (nd < d) { d = nd; nx = sx; ny = sy; }
+              }
+            }
+            if (y > 0) {
+              const nb = idx - ew;
+              if (dist[nb] + 1 < d) {
+                const sx = nearX[nb], sy = nearY[nb];
+                const nd = Math.hypot(x - sx, y - sy);
+                if (nd < d) { d = nd; nx = sx; ny = sy; }
+              }
+              if (x > 0) {
+                const nbTL = nb - 1;
+                if (dist[nbTL] + SQRT2 < d) {
+                  const sx = nearX[nbTL], sy = nearY[nbTL];
+                  const nd = Math.hypot(x - sx, y - sy);
+                  if (nd < d) { d = nd; nx = sx; ny = sy; }
+                }
+              }
+              if (x < ew - 1) {
+                const nbTR = nb + 1;
+                if (dist[nbTR] + SQRT2 < d) {
+                  const sx = nearX[nbTR], sy = nearY[nbTR];
+                  const nd = Math.hypot(x - sx, y - sy);
+                  if (nd < d) { d = nd; nx = sx; ny = sy; }
+                }
+              }
+            }
+            dist[idx] = d;
+            nearX[idx] = nx;
+            nearY[idx] = ny;
+          }
+        }
+
+        // Backward pass
+        for (let y = eh - 1; y >= 0; y--) {
+          const row = y * ew;
+          for (let x = ew - 1; x >= 0; x--) {
+            const idx = row + x;
+            let d = dist[idx];
+            if (d === 0) continue;
+            let nx = nearX[idx];
+            let ny = nearY[idx];
+
+            if (x < ew - 1) {
+              const nb = idx + 1;
+              if (dist[nb] + 1 < d) {
+                const sx = nearX[nb], sy = nearY[nb];
+                const nd = Math.hypot(x - sx, y - sy);
+                if (nd < d) { d = nd; nx = sx; ny = sy; }
+              }
+            }
+            if (y < eh - 1) {
+              const nb = idx + ew;
+              if (dist[nb] + 1 < d) {
+                const sx = nearX[nb], sy = nearY[nb];
+                const nd = Math.hypot(x - sx, y - sy);
+                if (nd < d) { d = nd; nx = sx; ny = sy; }
+              }
+              if (x < ew - 1) {
+                const nbBR = nb + 1;
+                if (dist[nbBR] + SQRT2 < d) {
+                  const sx = nearX[nbBR], sy = nearY[nbBR];
+                  const nd = Math.hypot(x - sx, y - sy);
+                  if (nd < d) { d = nd; nx = sx; ny = sy; }
+                }
+              }
+              if (x > 0) {
+                const nbBL = nb - 1;
+                if (dist[nbBL] + SQRT2 < d) {
+                  const sx = nearX[nbBL], sy = nearY[nbBL];
+                  const nd = Math.hypot(x - sx, y - sy);
+                  if (nd < d) { d = nd; nx = sx; ny = sy; }
+                }
+              }
+            }
+            dist[idx] = d;
+            nearX[idx] = nx;
+            nearY[idx] = ny;
+          }
+        }
+
+        // Compensate +1px for the 1px inward erosion so outward bleed reaches exact bleedPx
+        const bleedPx = Math.max(1, Math.max(bTopPx, bRightPx, bBottomPx, bLeftPx) * edtScale) + 1.0;
+        const outImg = wctx.createImageData(ew, eh);
+        const outPx = outImg.data;
+        for (let i = 0; i < nPx; i++) {
+          const d = dist[i];
+          const sx = nearX[i];
+          if (d <= bleedPx && sx >= 0) {
+            const s4 = (nearY[i] * ew + sx) * 4;
+            const o4 = i * 4;
+            outPx[o4] = px[s4];
+            outPx[o4 + 1] = px[s4 + 1];
+            outPx[o4 + 2] = px[s4 + 2];
+            outPx[o4 + 3] = 255;
+          }
+        }
+        wctx.putImageData(outImg, 0, 0);
+        if (edtScale !== 1) {
+          octx.clearRect(0, 0, cw, ch);
+          octx.drawImage(workCanvas, 0, 0, cw, ch);
+        }
       }
     }
-    // Stamp at d = 0 so bleed extends cleanly inward under the anti-aliased artwork edge
-    octx.drawImage(stampImg, bLeftPx, bTopPx, sw, sh);
   } else {
     // Top & Bottom mirrored strips
     if (bTopPx > 0) {
