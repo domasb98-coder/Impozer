@@ -6065,14 +6065,36 @@ window.buildAutoBleedCanvas = function(cachedImg, bleedObj, trimWMm, trimHMm, is
   if (!octx) return null;
 
   if (isAlphaShape) {
+    // Strip semi-transparent anti-aliased fringe (alpha < 200) so white/gray edge pixels are never dilated
+    const solidSrc = document.createElement('canvas');
+    solidSrc.width = sw;
+    solidSrc.height = sh;
+    const sctx = solidSrc.getContext('2d', { willReadFrequently: true });
+    if (sctx) {
+      sctx.drawImage(cachedImg, 0, 0, sw, sh);
+      const imgData = sctx.getImageData(0, 0, sw, sh);
+      const px = imgData.data;
+      for (let i = 0; i < px.length; i += 4) {
+        if (px[i + 3] >= 200) {
+          px[i + 3] = 255;
+        } else {
+          px[i + 3] = 0;
+        }
+      }
+      sctx.putImageData(imgData, 0, 0);
+    }
+    const stampImg = sctx ? solidSrc : cachedImg;
     const rPx = Math.max(1, Math.max(bTopPx, bRightPx, bBottomPx, bLeftPx));
     const steps = 16;
-    for (let d = rPx; d >= 1; d -= Math.max(1, Math.floor(rPx / 4))) {
+    const stepD = Math.max(1, Math.floor(rPx / 6));
+    for (let d = rPx; d >= 1; d -= stepD) {
       for (let s = 0; s < steps; s++) {
         const ang = (s * Math.PI * 2) / steps;
-        octx.drawImage(cachedImg, bLeftPx + Math.cos(ang) * d, bTopPx + Math.sin(ang) * d, sw, sh);
+        octx.drawImage(stampImg, bLeftPx + Math.cos(ang) * d, bTopPx + Math.sin(ang) * d, sw, sh);
       }
     }
+    // Stamp at d = 0 so bleed extends cleanly inward under the anti-aliased artwork edge
+    octx.drawImage(stampImg, bLeftPx, bTopPx, sw, sh);
   } else {
     // Top & Bottom mirrored strips
     if (bTopPx > 0) {
