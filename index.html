@@ -4219,12 +4219,20 @@ function recalculateImposition() {
     }
 
     if (isRepeatSet && packSourceItems.length > 0) {
-      // Pack maximum complete sets [P1..PN] onto 1 sheet (with 0/90 best-fit orientation), never leaving a half-packed extra set
-      const usableW = Math.max(10, sheetW - marginLeft - marginRight);
-      const usableH = Math.max(10, sheetH - marginTop - marginBottom);
+      // Pack maximum complete sets [P1..PN] onto 1 sheet (with 0/90 best-fit orientation), never overlapping or overflowing margins
+      const effBleed = (State.bleedArtwork && (Number(State.bleedMm) || 0) > 0) ? Number(State.bleedMm) : 0;
+      const plotterSafe = State.plotterMarks ? ((Number(State.plotterMarkOffsetMm) || 8) + (Number(State.plotterMarkSizeMm) || 4)) : 0;
+      const safeL = Math.max(marginLeft, plotterSafe, effBleed);
+      const safeR = Math.max(marginRight, plotterSafe, effBleed);
+      const safeT = Math.max(marginTop, plotterSafe, effBleed);
+      const safeB = Math.max(marginBottom, plotterSafe, effBleed);
+      const usableW = Math.max(10, sheetW - safeL - safeR);
+      const usableH = Math.max(10, sheetH - safeT - safeB);
       const chkCropMarksEl = document.getElementById('checkCropMarks');
       const cropMarksActive = chkCropMarksEl ? Boolean(chkCropMarksEl.checked) : (state.marksEnabled !== false && State.cropMarks !== false);
       const stripGutY = cropMarksActive ? Math.max(6, gutY) : gutY;
+      const stepGutX = Math.max(gutX, 2 * effBleed);
+      const stepGutY = Math.max(stripGutY, 2 * effBleed);
 
       const tryPackSetsOnOneSheet = (numSets) => {
         const items = [];
@@ -4237,7 +4245,6 @@ function recalculateImposition() {
             let w0 = isR90 ? p.height : p.width;
             let h0 = isR90 ? p.width : p.height;
             let bestRot = rot0;
-            // Prefer shorter height (or landscape orientation if it fits width) for tighter shelf packing
             if (h0 > w0 && h0 <= usableW && w0 <= usableH) {
               const tmp = w0; w0 = h0; h0 = tmp;
               bestRot = (rot0 + 90) % 360;
@@ -4246,27 +4253,40 @@ function recalculateImposition() {
           }
         }
         items.sort((a, b) => (Math.round(b.slotH * 10) - Math.round(a.slotH * 10)) || (Math.round(b.slotW * 10) - Math.round(a.slotW * 10)) || (a.origIdx - b.origIdx));
-        let cx = marginLeft, cy = marginTop, rowH = 0;
+        let cx = safeL, cy = safeT, rowH = 0;
         const placed = [];
         for (let i = 0; i < items.length; i++) {
           const it = items[i];
-          if (cx > marginLeft && cx + it.slotW > sheetW - marginRight + 0.05) {
-            cx = marginLeft;
-            cy += rowH + stripGutY;
+          if (cx > safeL && cx + it.slotW > sheetW - safeR + 0.01) {
+            cx = safeL;
+            cy += rowH + stepGutY;
             rowH = 0;
           }
-          if (cx + it.slotW > sheetW - marginRight + 0.05 || cy + it.slotH > sheetH - marginBottom + 0.05) {
+          if (cx + it.slotW > sheetW - safeR + 0.01 || cy + it.slotH > sheetH - safeB + 0.01) {
             return null;
           }
           placed.push({ ...it, x: cx, y: cy });
-          cx += it.slotW + gutX;
+          cx += it.slotW + stepGutX;
           if (it.slotH > rowH) rowH = it.slotH;
+        }
+        // Strict pairwise AABB overlap + bounds guard
+        for (let i = 0; i < placed.length; i++) {
+          const a = placed[i];
+          if (a.x < safeL - 0.05 || a.y < safeT - 0.05 || a.x + a.slotW > sheetW - safeR + 0.05 || a.y + a.slotH > sheetH - safeB + 0.05) {
+            return null;
+          }
+          for (let j = i + 1; j < placed.length; j++) {
+            const b = placed[j];
+            if (a.x < b.x + b.slotW - 0.05 && a.x + a.slotW > b.x + 0.05 && a.y < b.y + b.slotH - 0.05 && a.y + a.slotH > b.y + 0.05) {
+              return null;
+            }
+          }
         }
         return placed;
       };
 
-      const setArea = packSourceItems.reduce((acc, pr) => acc + (Number(pr.front.width) || 10) * (Number(pr.front.height) || 10), 0);
-      const maxPossibleSets = Math.min(40, Math.max(1, Math.floor((usableW * usableH) / Math.max(100, setArea))));
+      const setArea = packSourceItems.reduce((acc, pr) => acc + ((Number(pr.front.width) || 10) + stepGutX) * ((Number(pr.front.height) || 10) + stepGutY), 0);
+      const maxPossibleSets = Math.min(40, Math.max(1, Math.floor((usableW * usableH) / Math.max(100, setArea)) + 2));
       let bestPlaced = null;
       let bestSets = 0;
       for (let k = 1; k <= maxPossibleSets; k++) {
@@ -4277,10 +4297,12 @@ function recalculateImposition() {
       if (bestPlaced && bestSets >= 1) {
         State._repeatSetFullSets = bestSets;
         State._repeatSetItems = bestPlaced.length;
-        let maxX = 0, maxY = 0;
+        let maxX = safeL, maxY = safeT;
         bestPlaced.forEach(p => { if (p.x + p.slotW > maxX) maxX = p.x + p.slotW; if (p.y + p.slotH > maxY) maxY = p.y + p.slotH; });
-        const shiftX = centerChecked ? Math.max(0, (sheetW - (maxX - marginLeft)) / 2 - marginLeft) : 0;
-        const shiftY = centerChecked ? Math.max(0, (sheetH - (maxY - marginTop)) / 2 - marginTop) : 0;
+        const blockW = maxX - safeL;
+        const blockH = maxY - safeT;
+        const shiftX = centerChecked ? Math.max(0, Math.min(usableW - blockW, (usableW - blockW) / 2)) : 0;
+        const shiftY = centerChecked ? Math.max(0, Math.min(usableH - blockH, (usableH - blockH) / 2)) : 0;
         const fSlots = bestPlaced.map((p, idx) => ({
           id: nextSlotId++,
           index: idx,
@@ -12107,6 +12129,27 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
     let fgPixels = 0;
     for (let i = 0; i < total; i++) if (mask[i]) fgPixels++;
 
+    // 1b. Opaque solid rectangle shortcut: if all 4 corners are opaque AND either uniform full-bleed (fgPixels===0) or >=98% filled, emit exact 4-corner rect
+    const innerTotal = Math.max(1, w * h);
+    if (allCornersOpaque && (fgPixels === 0 || (fgPixels / innerTotal) >= 0.98)) {
+      const rx = -offsetMm / Math.max(0.1, widthMm);
+      const ry = -offsetMm / Math.max(0.1, heightMm);
+      const rw = Math.max(0.05, (widthMm + offsetMm * 2) / Math.max(0.1, widthMm));
+      const rh = Math.max(0.05, (heightMm + offsetMm * 2) / Math.max(0.1, heightMm));
+      const rectPts = [
+        { x: rx, y: ry },
+        { x: rx + rw, y: ry },
+        { x: rx + rw, y: ry + rh },
+        { x: rx, y: ry + rh }
+      ];
+      rectPts.paths = [rectPts];
+      if (typeof State !== 'undefined') {
+        State._lastContourFgPixels = fgPixels;
+        State._lastContourTotalPixels = innerTotal;
+      }
+      return rectPts;
+    }
+
     // 2. Exact 2D Euclidean Distance Transform (Felzenszwalb-Huttenlocher 2-pass)
     const INF = 1e12;
     function edt1d(f, n) {
@@ -12166,8 +12209,8 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
     const field = new Float32Array(total);
     for (let i = 0; i < total; i++) {
       field[i] = mask[i] === 1
-        ? offsetPx + Math.sqrt(distToBgSq[i])
-        : offsetPx - Math.sqrt(distToSolidSq[i]);
+        ? offsetPx + Math.sqrt(distToBgSq[i]) - 0.5
+        : offsetPx - Math.sqrt(distToSolidSq[i]) + 0.5;
     }
 
     // 4. Full Marching Squares over the whole field + segment stitching into ALL closed loops

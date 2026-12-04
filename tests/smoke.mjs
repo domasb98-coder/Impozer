@@ -724,23 +724,35 @@ async function run() {
         }
         return true;
       };
-      // A) 4-page mixed-size PDF on SRA3 (320x450)
+      // A) 4-page mixed-size PDF (90x50, 50x90, 105x148, 85x55) on SRA3 (320x450) with bleed=2mm, gutter=2mm, OPOS marks ON
       const docM = await PDFLib.PDFDocument.create();
       docM.addPage([90 * mmToPt, 50 * mmToPt]);
-      docM.addPage([85 * mmToPt, 55 * mmToPt]);
+      docM.addPage([50 * mmToPt, 90 * mmToPt]);
       docM.addPage([105 * mmToPt, 148 * mmToPt]);
-      docM.addPage([90 * mmToPt, 50 * mmToPt]);
+      docM.addPage([85 * mmToPt, 55 * mmToPt]);
       const fileM = new File([await docM.save()], 'mixed4.pdf', { type: 'application/pdf' });
       await window.handleFileUpload([fileM]);
       document.getElementById('importCropModal')?.classList.add('hidden');
       State.sheetPreset = 'SRA3'; State.sheetWidth = 320; State.sheetHeight = 450;
+      State.bleedMm = 2; State.bleedArtwork = true; State.gutterX = 2; State.gutterY = 2;
+      State.plotterMarks = true;
       State.mode = 'repeat_set'; State.impositionMode = 'repeat_set';
       if (window.state) { state.mode = 'repeat_set'; state.impositionMode = 'repeat_set'; }
       const selMode = document.getElementById('impositionMode');
       if (selMode) selMode.value = 'repeat_set';
       document.getElementById('btnAutoFitMax')?.click();
       const mixedSlots = typeof window.getActiveSheetSlots === 'function' ? window.getActiveSheetSlots() : [];
-      const mixedOk = mixedSlots.length > 4 && mixedSlots.length % 4 === 0 && checkNoOverlap(mixedSlots);
+      const inBounds = mixedSlots.every(s => s.x >= 0 && s.y >= 0 && s.x + s.width <= 320.05 && s.y + s.height <= 450.05);
+      const mixedOk = mixedSlots.length >= 4 && mixedSlots.length % 4 === 0 && checkNoOverlap(mixedSlots) && inBounds;
+
+      // C) Opaque solid rect at offset=0 -> exact 4-corner rect (zero distortion)
+      const rc = document.createElement('canvas');
+      rc.width = 200; rc.height = 120;
+      const rcx = rc.getContext('2d');
+      rcx.fillStyle = '#1e3a8a';
+      rcx.fillRect(0, 0, 200, 120);
+      const rPts = window.traceAlphaContour(rc, { page: 1, offsetMm: 0, widthMm: 90, heightMm: 50 });
+      const opaqueRectOk = Boolean(rPts && rPts.length === 4 && Math.abs(rPts[0].x) < 0.001 && Math.abs(rPts[1].x - 1) < 0.001);
 
       // B) 4-page uniform 90x50 PDF on SRA3 (320x450)
       const docU = await PDFLib.PDFDocument.create();
@@ -756,9 +768,9 @@ async function run() {
       const uniSlots = typeof window.getActiveSheetSlots === 'function' ? window.getActiveSheetSlots() : [];
       const uniOk = uniSlots.length > 4 && uniSlots.length % 4 === 0 && checkNoOverlap(uniSlots);
 
-      return { ok: mixedOk && uniOk, mixedCount: mixedSlots.length, uniCount: uniSlots.length };
+      return { ok: mixedOk && uniOk && opaqueRectOk, mixedCount: mixedSlots.length, uniCount: uniSlots.length, opaqueRectPts: rPts?.length || 0 };
     });
-    record('Repeat Set + Auto-Fit Max', repeatSetCheck.ok, `mixed=${repeatSetCheck.mixedCount}, uniform=${repeatSetCheck.uniCount}`);
+    record('Repeat Set + Auto-Fit Max', repeatSetCheck.ok, `mixed=${repeatSetCheck.mixedCount}, uniform=${repeatSetCheck.uniCount}, opaqueRectPts=${repeatSetCheck.opaqueRectPts}`);
 
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
