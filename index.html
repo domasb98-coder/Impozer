@@ -10324,11 +10324,34 @@ function setupEventListeners() {
   }
 
   // Section 5 Bleed controls
+  let _bleedDebounceTimer = null;
+  window.triggerLiveBleedUpdate = function(immediate = false) {
+    const run = () => {
+      if (!State.bleedAsymmetric) {
+        const b = Math.max(0, Number(State.bleedMm) || 0);
+        State.bleedTop = b;
+        State.bleedBottom = b;
+        State.bleedLeft = b;
+        State.bleedRight = b;
+      }
+      State._autoBleedCache = {};
+      if (typeof recalculateImposition === 'function') recalculateImposition();
+      if (typeof updateSheetNavigationUI === 'function') updateSheetNavigationUI();
+      if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+    };
+    if (immediate) {
+      if (_bleedDebounceTimer) clearTimeout(_bleedDebounceTimer);
+      run();
+    } else {
+      if (_bleedDebounceTimer) clearTimeout(_bleedDebounceTimer);
+      _bleedDebounceTimer = setTimeout(run, 150);
+    }
+  };
+
   if (UI.inputBleed) {
     UI.inputBleed.addEventListener('input', (e) => {
       State.bleedMm = Math.max(0, parseFloat(e.target.value) || 0);
-      updateSheetNavigationUI();
-      if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+      window.triggerLiveBleedUpdate(false);
     });
   }
   document.querySelectorAll('.quick-bleed-btn').forEach(btn => {
@@ -10336,12 +10359,11 @@ function setupEventListeners() {
       document.querySelectorAll('.quick-bleed-btn').forEach(b => {
         b.className = 'quick-bleed-btn h-[28px] px-1 text-[11px] rounded-[6px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] transition cursor-pointer';
       });
-      e.currentTarget.className = 'quick-bleed-btn h-[28px] px-1 text-[11px] rounded-[6px] bg-[#2f7cf6] text-white font-semibold transition cursor-pointer';
+      e.currentTarget.className = 'quick-bleed-btn h-[28px] text-[11px] rounded-[6px] bg-[#2f7cf6] text-white font-semibold transition cursor-pointer';
       const bleed = parseFloat(e.currentTarget.getAttribute('data-bleed')) || 0;
       State.bleedMm = bleed;
       if (UI.inputBleed) UI.inputBleed.value = bleed;
-      updateSheetNavigationUI();
-      if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+      window.triggerLiveBleedUpdate(true);
       showToast(State.lang === 'en' ? `Bleed: ${bleed} mm` : `Užlaida: ${bleed} mm`);
     });
   });
