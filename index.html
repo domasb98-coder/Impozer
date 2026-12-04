@@ -6490,7 +6490,8 @@ window.buildAutoBleedCanvas = function(cachedImg, bleedObj, trimWMm, trimHMm, is
   if (bT === 0 && bR === 0 && bB === 0 && bL === 0) return null;
 
   if (!State._autoBleedCache) State._autoBleedCache = {};
-  const cacheKey = `${pageNum}_${bT.toFixed(2)}_${bR.toFixed(2)}_${bB.toFixed(2)}_${bL.toFixed(2)}_${isAlphaShape ? 1 : 0}_${compositeOriginal ? 1 : 0}_${sw}x${sh}`;
+  const cutKeyPart = (State.cutContourEnabled && State.contourMode !== 'box') ? `_c1_${(Number(State.cutOffsetMm) || 0).toFixed(2)}` : '_c0';
+  const cacheKey = `${pageNum}_${bT.toFixed(2)}_${bR.toFixed(2)}_${bB.toFixed(2)}_${bL.toFixed(2)}_${isAlphaShape ? 1 : 0}_${compositeOriginal ? 1 : 0}${cutKeyPart}_${sw}x${sh}`;
   if (State._autoBleedCache[cacheKey]) return State._autoBleedCache[cacheKey];
 
   const pxPerMmX = sw / Math.max(0.1, trimWMm || 50);
@@ -6507,6 +6508,8 @@ window.buildAutoBleedCanvas = function(cachedImg, bleedObj, trimWMm, trimHMm, is
   out.height = ch;
   const octx = out.getContext('2d');
   if (!octx) return null;
+
+  let strippedOverlayCanvas = null;
 
   if (isAlphaShape) {
     // Nearest-opaque-pixel Euclidean Distance Transform (2-pass Dead Reckoning EDT)
@@ -6546,6 +6549,62 @@ window.buildAutoBleedCanvas = function(cachedImg, bleedObj, trimWMm, trimHMm, is
           if (px[i * 4 + 3] >= 200) {
             solidMask[i] = 1;
             solidCount++;
+          }
+        }
+      }
+
+      // White-box trap handling: when Cut Sheet + By Object Shape is active and all 4 artwork corners are opaque near-white,
+      // flood-fill exterior white-box background pixels and strip them before EDT dilation so the actual object edge bleeds outward.
+      let strippedWhiteBg = false;
+      if (State.cutContourEnabled && State.contourMode !== 'box' && solidCount > 0) {
+        const cIdxs = [
+          (ebT * ew + ebL) * 4,
+          (ebT * ew + Math.min(ew - 1, ebL + esw - 1)) * 4,
+          (Math.min(eh - 1, ebT + esh - 1) * ew + ebL) * 4,
+          (Math.min(eh - 1, ebT + esh - 1) * ew + Math.min(ew - 1, ebL + esw - 1)) * 4
+        ];
+        const allWhiteCorners = cIdxs.every(c4 => px[c4 + 3] >= 240 && px[c4] >= 245 && px[c4 + 1] >= 245 && px[c4 + 2] >= 245);
+        if (allWhiteCorners) {
+          const visBg = new Uint8Array(nPx);
+          const q = new Int32Array(nPx);
+          let qh = 0, qt = 0;
+          const isExtWhiteOrTrans = (i4) => px[i4 + 3] <= 10 || (px[i4] >= 242 && px[i4 + 1] >= 242 && px[i4 + 2] >= 242);
+          q[qt++] = 0;
+          visBg[0] = 1;
+          while (qh < qt) {
+            const idx = q[qh++];
+            const x = idx % ew;
+            const y = (idx / ew) | 0;
+            if (x > 0 && !visBg[idx - 1] && isExtWhiteOrTrans((idx - 1) * 4)) { visBg[idx - 1] = 1; q[qt++] = idx - 1; }
+            if (x < ew - 1 && !visBg[idx + 1] && isExtWhiteOrTrans((idx + 1) * 4)) { visBg[idx + 1] = 1; q[qt++] = idx + 1; }
+            if (y > 0 && !visBg[idx - ew] && isExtWhiteOrTrans((idx - ew) * 4)) { visBg[idx - ew] = 1; q[qt++] = idx - ew; }
+            if (y < eh - 1 && !visBg[idx + ew] && isExtWhiteOrTrans((idx + ew) * 4)) { visBg[idx + ew] = 1; q[qt++] = idx + ew; }
+          }
+          let remFg = 0;
+          for (let i = 0; i < nPx; i++) {
+            if (solidMask[i] === 1 && !visBg[i]) remFg++;
+          }
+          if (remFg > 0 && remFg < esw * esh * 0.98) {
+            strippedWhiteBg = true;
+            solidCount = remFg;
+            const stripCanvas = document.createElement('canvas');
+            stripCanvas.width = ew;
+            stripCanvas.height = eh;
+            const stCtx = stripCanvas.getContext('2d');
+            if (stCtx) {
+              const stripImg = stCtx.createImageData(ew, eh);
+              stripImg.data.set(px);
+              for (let i = 0; i < nPx; i++) {
+                if (visBg[i]) {
+                  solidMask[i] = 0;
+                  stripImg.data[i * 4 + 3] = 0;
+                }
+              }
+              stCtx.putImageData(stripImg, 0, 0);
+              strippedOverlayCanvas = stripCanvas;
+            } else {
+              for (let i = 0; i < nPx; i++) { if (visBg[i]) solidMask[i] = 0; }
+            }
           }
         }
       }
@@ -6695,8 +6754,11 @@ window.buildAutoBleedCanvas = function(cachedImg, bleedObj, trimWMm, trimHMm, is
           }
         }
 
-        // Compensate +1px for the 1px inward erosion so outward bleed reaches exact bleedPx
-        const bleedPx = Math.max(1, Math.max(bTopPx, bRightPx, bBottomPx, bLeftPx) * edtScale) + 1.0;
+        // Compensate +1px for the 1px inward erosion so outward bleed reaches exact bleedPx (+ contourOffsetMm for white-box traps)
+        const extraCutOffPx = (strippedWhiteBg && (Number(State.cutOffsetMm) || 0) > 0)
+          ? ((Number(State.cutOffsetMm) || 0) * Math.max(pxPerMmX, pxPerMmY) * edtScale)
+          : 0;
+        const bleedPx = Math.max(1, Math.max(bTopPx, bRightPx, bBottomPx, bLeftPx) * edtScale) + extraCutOffPx + 1.0;
         const outImg = wctx.createImageData(ew, eh);
         const outPx = outImg.data;
         for (let i = 0; i < nPx; i++) {
@@ -6780,8 +6842,13 @@ window.buildAutoBleedCanvas = function(cachedImg, bleedObj, trimWMm, trimHMm, is
   }
 
   if (compositeOriginal) {
-    octx.drawImage(cachedImg, bLeftPx, bTopPx, sw, sh);
+    if (strippedOverlayCanvas) {
+      octx.drawImage(strippedOverlayCanvas, 0, 0, cw, ch);
+    } else {
+      octx.drawImage(cachedImg, bLeftPx, bTopPx, sw, sh);
+    }
   }
+  out._strippedWhiteBg = Boolean(strippedOverlayCanvas);
   State._autoBleedCache[cacheKey] = out;
   return out;
 };
@@ -6828,11 +6895,13 @@ function drawImposedPage(ctx, x, y, w, h, pageNum, bleed, mmToPx, cellIndex = 0,
       ctx.clip();
       const isAlphaShape = (State.contourMode !== 'box') && (State.cutContourEnabled || window.hasTransparentEdges(cachedImg, pageNum));
       const bleedCanvas = (State.autoBleed && typeof window.buildAutoBleedCanvas === 'function')
-        ? window.buildAutoBleedCanvas(cachedImg, bleed, w / Math.max(0.01, mmToPx), h / Math.max(0.01, mmToPx), isAlphaShape, pageNum)
+        ? window.buildAutoBleedCanvas(cachedImg, bleed, w / Math.max(0.01, mmToPx), h / Math.max(0.01, mmToPx), isAlphaShape, pageNum, isAlphaShape)
         : null;
       if (bleedCanvas) {
         ctx.drawImage(bleedCanvas, x - bLeft, y - bTop, w + bLeft + bRight, h + bTop + bBottom);
-        ctx.drawImage(cachedImg, offsetX, offsetY, drawW, drawH);
+        if (!isAlphaShape) {
+          ctx.drawImage(cachedImg, offsetX, offsetY, drawW, drawH);
+        }
       } else if (isRotated) {
         ctx.translate(x + w / 2, y + h / 2);
         ctx.rotate(Math.PI / 2);
@@ -13457,7 +13526,11 @@ window.downloadImpositionPDF = async function() {
       if (assetObj) {
         let drawnAlphaComposite = false;
         if (State.autoBleed && State.bleedArtwork && (Number(State.bleedMm) || 0) > 0 && typeof window.buildAutoBleedCanvas === 'function') {
-          const cachedImg = (typeof touchBitmapCacheLru === 'function') ? touchBitmapCacheLru(slot.page) : State.pageRenderCache[slot.page];
+          let cachedImg = (typeof touchBitmapCacheLru === 'function') ? touchBitmapCacheLru(slot.page) : State.pageRenderCache[slot.page];
+          if (!cachedImg && State.cutContourEnabled && State.contourMode !== 'box' && typeof _executeRenderPdfPage === 'function') {
+            try { await _executeRenderPdfPage(slot.page); } catch (_) {}
+            cachedImg = (typeof touchBitmapCacheLru === 'function') ? touchBitmapCacheLru(slot.page) : State.pageRenderCache[slot.page];
+          }
           if (cachedImg) {
             const bMm = Number(State.bleedMm) || 0;
             const bObj = {
@@ -13472,7 +13545,7 @@ window.downloadImpositionPDF = async function() {
             const isAlphaShape = (State.contourMode !== 'box') && (State.cutContourEnabled || window.hasTransparentEdges(cachedImg, slot.page));
             const bleedCanvas = window.buildAutoBleedCanvas(cachedImg, bObj, srcTrimW, srcTrimH, isAlphaShape, slot.page, isAlphaShape);
             if (bleedCanvas) {
-              const bKey = `bleed_${slot.page}_${bObj.top}_${bObj.right}_${bObj.bottom}_${bObj.left}_${isAlphaShape ? 1 : 0}`;
+              const bKey = `bleed_${slot.page}_${bObj.top}_${bObj.right}_${bObj.bottom}_${bObj.left}_${isAlphaShape ? 1 : 0}_${bleedCanvas._strippedWhiteBg ? 1 : 0}`;
               let bleedPng = embeddedImagesCache.get(bKey);
               if (!bleedPng) {
                 const dataUrl = bleedCanvas.toDataURL('image/png');
@@ -13483,7 +13556,7 @@ window.downloadImpositionPDF = async function() {
               const bLPt = bObj.left * ptPerMm, bRPt = bObj.right * ptPerMm;
               const bTPt = bObj.top * ptPerMm, bBPt = bObj.bottom * ptPerMm;
               drawAssetRotated(targetPage, { kind: 'image', asset: bleedPng }, slotX_pt - bLPt, slotY_pt - bBPt, slotW_pt + bLPt + bRPt, slotH_pt + bTPt + bBPt, slotRot);
-              if (isAlphaShape) drawnAlphaComposite = true;
+              if (bleedCanvas._strippedWhiteBg || (assetObj.kind !== 'pdf' && isAlphaShape)) drawnAlphaComposite = true;
             }
           }
         }

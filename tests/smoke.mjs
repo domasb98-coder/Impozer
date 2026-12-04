@@ -893,6 +893,131 @@ async function run() {
     });
     record('Combined PDF Rotate & Per-Page CutContour', combinedPdfCheck.ok, `minScale=${combinedPdfCheck.minScale}, bezierCurves=${combinedPdfCheck.bezierCount}`);
 
+    // 5e5. White-Box Trap EDT Auto-Bleed (bleed canvas + PDF export + box-mode safety guard)
+    const whiteBoxBleedCheck = await page.evaluate(async () => {
+      const mmToPt = 72 / 25.4;
+      const wMm = 70, hMm = 70, bleedMm = 2;
+
+      // Part A: Direct buildAutoBleedCanvas check on 70x70mm (280x280px, 4px/mm) white-box trap canvas
+      const pxPerMm = 4;
+      const cw = wMm * pxPerMm, ch = hMm * pxPerMm;
+      const c = document.createElement('canvas');
+      c.width = cw; c.height = ch;
+      const cctx = c.getContext('2d');
+      cctx.fillStyle = '#ffffff';
+      cctx.fillRect(0, 0, cw, ch);
+      cctx.beginPath();
+      cctx.arc(cw / 2, ch / 2, 22 * pxPerMm, 0, Math.PI * 2);
+      cctx.fillStyle = '#ffffff';
+      cctx.fill();
+      cctx.lineWidth = 3 * pxPerMm; // outer edge at r = 23.5 mm = 94 px
+      cctx.strokeStyle = '#000000';
+      cctx.stroke();
+
+      State.cutContourEnabled = true;
+      State.contourMode = 'shape';
+      State.autoBleed = true;
+      State.bleedArtwork = true;
+      State.bleedMm = bleedMm;
+      State.cutOffsetMm = 0;
+
+      const bleedEdges = { top: bleedMm, right: bleedMm, bottom: bleedMm, left: bleedMm };
+      const bcShape = window.buildAutoBleedCanvas(c, bleedEdges, wMm, hMm, true, 777, true);
+      if (!bcShape) return { ok: false, reason: 'no bleed canvas' };
+      const bctx = bcShape.getContext('2d');
+      const bcx = Math.round(bcShape.width / 2);
+      const bcy = Math.round(bcShape.height / 2);
+      // Sample 1 mm outside the circle outer edge (r = 23.5 + 1.0 = 24.5 mm)
+      const sampleDistPx = Math.round((24.5 / (wMm + bleedMm * 2)) * bcShape.width);
+      const pShape = bctx.getImageData(bcx + sampleDistPx, bcy, 1, 1).data;
+      const shapeIsBlackBleed = pShape[0] < 40 && pShape[1] < 40 && pShape[2] < 40 && pShape[3] > 240;
+
+      // Safety guard: box mode must NOT strip white background
+      State.contourMode = 'box';
+      const bcBox = window.buildAutoBleedCanvas(c, bleedEdges, wMm, hMm, false, 778, true);
+      const bxCtx = bcBox.getContext('2d');
+      const pBox = bxCtx.getImageData(Math.round(bcBox.width / 2) + sampleDistPx, Math.round(bcBox.height / 2), 1, 1).data;
+      const boxStaysWhite = pBox[0] > 240 && pBox[1] > 240 && pBox[2] > 240 && pBox[3] > 240;
+
+      // Part B: Full PDF import + PDF export with white-box trap PDF
+      const doc = await PDFLib.PDFDocument.create();
+      const pg = doc.addPage([wMm * mmToPt, hMm * mmToPt]);
+      pg.drawRectangle({ x: 0, y: 0, width: wMm * mmToPt, height: hMm * mmToPt, color: PDFLib.rgb(1, 1, 1) });
+      pg.drawCircle({
+        x: (wMm / 2) * mmToPt, y: (hMm / 2) * mmToPt,
+        size: 22 * mmToPt,
+        color: PDFLib.rgb(1, 1, 1),
+        borderColor: PDFLib.rgb(0, 0, 0),
+        borderWidth: 3 * mmToPt
+      });
+      const pdfFile = new File([await doc.save()], '05_vector_white_box_trap.pdf', { type: 'application/pdf' });
+      await window.handleFileUpload([pdfFile]);
+      document.getElementById('importCropModal')?.classList.add('hidden');
+
+      State.sheetPreset = 'SRA3'; State.sheetWidth = 320; State.sheetHeight = 450;
+      State.bleedMm = bleedMm; State.gutterX = 6; State.gutterY = 6;
+      State.autoBleed = true; State.bleedArtwork = true;
+      State.cutContourEnabled = true; State.contourMode = 'shape'; State.cutOffsetMm = 0;
+      State.cutExportMode = 'combined';
+      const selContour = document.getElementById('selectContourMode');
+      if (selContour) selContour.value = 'shape';
+      const selExport = document.getElementById('selectCutExportMode');
+      if (selExport) selExport.value = 'combined';
+      if (typeof recalculateImposition === 'function') recalculateImposition();
+
+      const embeddedPngs = [];
+      let drawPageCalls = 0;
+      const origEmbedPng = PDFLib.PDFDocument.prototype.embedPng;
+      const origDrawPage = PDFLib.PDFPage.prototype.drawPage;
+      PDFLib.PDFDocument.prototype.embedPng = function(bytes) {
+        embeddedPngs.push(bytes);
+        return origEmbedPng.call(this, bytes);
+      };
+      PDFLib.PDFPage.prototype.drawPage = function(emb, opts) {
+        drawPageCalls++;
+        return origDrawPage.call(this, emb, opts);
+      };
+      let capturedBlob = null;
+      const origDl = window.triggerRealDownload;
+      window.triggerRealDownload = (blob) => { capturedBlob = blob; };
+      try {
+        await window.downloadImpositionPDF();
+      } finally {
+        PDFLib.PDFDocument.prototype.embedPng = origEmbedPng;
+        PDFLib.PDFPage.prototype.drawPage = origDrawPage;
+        window.triggerRealDownload = origDl;
+        State.cutContourEnabled = false;
+        State.cutExportMode = '2page';
+        if (selExport) selExport.value = '2page';
+      }
+
+      let pdfIsBlackBleed = false;
+      let pdfSample = null;
+      if (embeddedPngs.length > 0) {
+        const pngBlob = new Blob([embeddedPngs[0]], { type: 'image/png' });
+        const bmp = await createImageBitmap(pngBlob);
+        const pc = document.createElement('canvas');
+        pc.width = bmp.width; pc.height = bmp.height;
+        const pctx = pc.getContext('2d');
+        pctx.drawImage(bmp, 0, 0);
+        const pcx = Math.round(pc.width / 2);
+        const pcy = Math.round(pc.height / 2);
+        const pDist = Math.round((24.5 / (wMm + bleedMm * 2)) * pc.width);
+        const px = pctx.getImageData(pcx + pDist, pcy, 1, 1).data;
+        pdfSample = [px[0], px[1], px[2], px[3]];
+        pdfIsBlackBleed = px[0] < 40 && px[1] < 40 && px[2] < 40 && px[3] > 240;
+      }
+
+      return {
+        ok: shapeIsBlackBleed && boxStaysWhite && !!capturedBlob && pdfIsBlackBleed && drawPageCalls === 0,
+        shapeRgb: [pShape[0], pShape[1], pShape[2]],
+        boxRgb: [pBox[0], pBox[1], pBox[2]],
+        pdfSample,
+        drawPageCalls
+      };
+    });
+    record('White-Box Trap EDT Auto-Bleed', whiteBoxBleedCheck.ok, `shapeRgb=${JSON.stringify(whiteBoxBleedCheck.shapeRgb)}, boxRgb=${JSON.stringify(whiteBoxBleedCheck.boxRgb)}, pdfSample=${JSON.stringify(whiteBoxBleedCheck.pdfSample)}, drawPageCalls=${whiteBoxBleedCheck.drawPageCalls}`);
+
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
       const tc = document.getElementById('toastContainer');
