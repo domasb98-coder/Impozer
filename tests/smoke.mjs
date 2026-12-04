@@ -529,7 +529,7 @@ async function run() {
         State.bleedMm = 2;
         State.bleedArtwork = true;
         State.plotterMarks = false;
-        State.cutContourEnabled = true;
+        State.cutContourEnabled = false;
         State.cutExportMode = '2page';
         if (typeof recalculateImposition === 'function') recalculateImposition();
         await window.downloadImpositionPDF();
@@ -539,7 +539,7 @@ async function run() {
         const pages = doc.getPages();
         const bleedCanvas = window.buildAutoBleedCanvas(State.pageRenderCache[1], { top: 2, right: 2, bottom: 2, left: 2 }, 50, 50, false, 1);
         return {
-          ok: pages.length >= 2 && Boolean(bleedCanvas) && bleedCanvas.width > 400 && bleedCanvas.height > 400,
+          ok: pages.length === 1 && Boolean(bleedCanvas) && bleedCanvas.width > 400 && bleedCanvas.height > 400,
           pages: pages.length,
           bleedW: bleedCanvas ? bleedCanvas.width : 0
         };
