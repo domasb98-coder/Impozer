@@ -235,7 +235,9 @@
     /* Desktop Side-by-Side: 280px Inspector Panel */
     body.layout-desktop #mainWorkspace { flex-direction: row !important; background-color: #000000 !important; gap: 0 !important; }
     body.layout-desktop #previewArea { height: 100% !important; flex: 1 1 0% !important; min-width: 400px !important; width: auto !important; border-width: 0px !important; background-color: var(--pp-bg-canvas) !important; }
-    body.layout-desktop #settingsArea { height: 100% !important; width: 280px !important; max-width: 280px !important; min-width: 280px !important; flex: 0 0 280px !important; display: flex !important; background-color: var(--pp-bg-panel) !important; border-left: 1px solid #000000 !important; }
+    body.layout-desktop #rightToolRail { display: flex !important; width: 34px !important; min-width: 34px !important; flex: 0 0 34px !important; background-color: #0a0a0c !important; border-left: 1px solid #222222 !important; border-right: 1px solid #222222 !important; }
+    body.layout-desktop #settingsArea { height: 100% !important; width: 280px !important; max-width: 280px !important; min-width: 280px !important; flex: 0 0 280px !important; display: flex !important; background-color: var(--pp-bg-panel) !important; border-left: 0px !important; }
+    body.layout-desktop.right-panel-collapsed #settingsArea { display: none !important; }
     body.layout-desktop #mobileSubToolbar { display: none !important; }
 
     /* Mobile Views */
@@ -434,6 +436,13 @@
       </div>
 
     </main>
+
+    <!-- RIGHT VERTICAL SEPARATOR / TOGGLE RAIL (34px black rail matching left strip) -->
+    <div id="rightToolRail" class="hidden w-[34px] bg-[#0a0a0c] border-x border-[#222222] flex-col items-center py-2 shrink-0 z-20 select-none">
+      <button id="btnToggleRightPanel" type="button" class="w-[26px] h-[26px] flex items-center justify-center bg-transparent hover:bg-[#262626] text-[#9ca3af] hover:text-white rounded-[2px] transition cursor-pointer" title="Rodyti / slėpti dešinįjį skydelį">
+        <svg id="iconToggleRightPanel" class="pp-icon w-3.5 h-3.5 transition-transform" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+    </div>
 
     <!-- DEŠINYSIS INSPEKTORIAUS SKYDELIS (290px Figma / Affinity stiliaus) -->
     <aside id="settingsArea" class="w-full bg-[#2b2d30] border-l border-white/[0.06] flex flex-col shrink-0 overflow-hidden z-10">
@@ -11192,6 +11201,18 @@ function setupEventListeners() {
     State.plotterMarkOffsetMm = (!isNaN(v) && v >= 2) ? v : 8;
     if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
   });
+  const btnToggleRightPanel = document.getElementById('btnToggleRightPanel');
+  if (btnToggleRightPanel) {
+    btnToggleRightPanel.addEventListener('click', () => {
+      const collapsed = document.body.classList.toggle('right-panel-collapsed');
+      const icon = document.getElementById('iconToggleRightPanel');
+      if (icon) icon.style.transform = collapsed ? 'rotate(180deg)' : '';
+      requestAnimationFrame(() => {
+        if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+      });
+    });
+  }
+
   const selPlotterStyle = document.getElementById('selectPlotterMarkStyle');
   if (selPlotterStyle) selPlotterStyle.addEventListener('change', (e) => { State.plotterMarkStyle = e.target.value; if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas(); });
   const selSpotColor = document.getElementById('selectSpotColorName');
