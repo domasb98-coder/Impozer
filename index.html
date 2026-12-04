@@ -4131,7 +4131,7 @@ function recalculateImposition() {
     if (typeof renderManualSlotsPanel === 'function') renderManualSlotsPanel();
     return;
   }
-  const hasMixedSizes = !isBookletLike && !isManualMode && window.hasMixedPageSizes(expandedPages);
+  const hasMixedSizes = !isBookletLike && !isManualMode && !isStepRepeat && window.hasMixedPageSizes(expandedPages);
   State.hasMixedSizes = hasMixedSizes;
   if (window.state) window.state.hasMixedSizes = hasMixedSizes;
 
@@ -4475,14 +4475,56 @@ function recalculateImposition() {
         }
       }
     } else if (isStepRepeat) {
-      // STEP & REPEAT: 1 full cols×rows sheet per active expanded page (or per front/back pair in Sheetwise)
+      // STEP & REPEAT: 1 full sheet per source page (or front/back pair in Sheetwise).
+      // Adapts grid cell size per sheet when pages have mixed sizes so larger pages never overlap or clip.
+      const buildStepRepeatSheet = (sheetIdx, side, item) => {
+        const effRot = resolveItemRotation(item.pageNumber, item.rotation || baseRot);
+        const isRot90 = (effRot === 90 || effRot === 270);
+        const pW = Number(item.width) || firstW;
+        const pH = Number(item.height) || firstH;
+        const sItemW = isRot90 ? pH : pW;
+        const sItemH = isRot90 ? pW : pH;
+        const sameAsFirst = Math.abs(sItemW - itemW) < 0.2 && Math.abs(sItemH - itemH) < 0.2;
+        const usableW = Math.max(10, sheetW - marginLeft - marginRight);
+        const usableH = Math.max(10, sheetH - marginTop - marginBottom);
+        const maxFitC = Math.max(1, Math.floor((usableW + gutX + 0.01) / (sItemW + gutX)));
+        const maxFitR = Math.max(1, Math.floor((usableH + gutY + 0.01) / (sItemH + gutY)));
+        const sCols = sameAsFirst ? state.cols : Math.min(state.cols, maxFitC);
+        const sRows = sameAsFirst ? state.rows : Math.min(state.rows, maxFitR);
+        const sGridW = sCols * sItemW + Math.max(0, sCols - 1) * gutX;
+        const sGridH = sRows * sItemH + Math.max(0, sRows - 1) * gutY;
+        const sStartX = centerChecked ? Math.max(0, (sheetW - sGridW) / 2) : marginLeft;
+        const sStartY = centerChecked ? Math.max(0, (sheetH - sGridH) / 2) : marginTop;
+        const created = [];
+        for (let r = 0; r < sRows; r++) {
+          for (let c = 0; c < sCols; c++) {
+            created.push({
+              id: nextSlotId++,
+              index: r * sCols + c,
+              sheetIndex: sheetIdx,
+              side,
+              col: c,
+              row: r,
+              page: item.pageNumber,
+              pageNum: item.pageNumber,
+              rotation: effRot,
+              x: Math.round((sStartX + c * (sItemW + gutX)) * 100) / 100,
+              y: Math.round((sStartY + r * (sItemH + gutY)) * 100) / 100,
+              width: sItemW,
+              height: sItemH,
+              deleted: false
+            });
+          }
+        }
+        return created;
+      };
+
       if (isSheetwise && expandedPages.length >= 2) {
         const pairCount = Math.ceil(expandedPages.length / 2);
         for (let s = 0; s < pairCount; s++) {
           const frontItem = expandedPages[s * 2];
           const backItem = expandedPages[s * 2 + 1] || null;
-          const frontCells = new Array(slotsPerSheet).fill(frontItem);
-          const fSlots = buildGridSlotsForSheet(s, 'front', frontCells);
+          const fSlots = buildStepRepeatSheet(s, 'front', frontItem);
           fSlots.forEach(sl => nextSlots.push(sl));
           if (backItem) {
             const bSlots = createMirroredBackSlots(fSlots, () => backItem);
@@ -4492,9 +4534,7 @@ function recalculateImposition() {
       } else {
         const list = expandedPages.length > 0 ? expandedPages : [{ pageNumber: 1, width: firstW, height: firstH }];
         for (let s = 0; s < list.length; s++) {
-          const item = list[s];
-          const cells = new Array(slotsPerSheet).fill(item);
-          const fSlots = buildGridSlotsForSheet(s, 'front', cells);
+          const fSlots = buildStepRepeatSheet(s, 'front', list[s]);
           fSlots.forEach(sl => nextSlots.push(sl));
         }
       }
@@ -5768,9 +5808,15 @@ window.resetAndCleanImposition = function() {
 
   const visibleCount = typeof window.getActiveSheetSlots === 'function' ? window.getActiveSheetSlots().length : (activeCols * activeRows);
   if (typeof showToast === 'function') {
-    showToast(State.lang === 'en'
-    ? `Auto-Fit Max: ${activeCols} × ${activeRows} (${visibleCount} / sheet, ${State.totalSheets || 1} sheet(s), ${slotW}×${slotH} mm, ${artworkRot}°)`
-    : `Auto-Fit Max: ${activeCols} × ${activeRows} (${visibleCount} vnt./lanke, ${State.totalSheets || 1} lank., ${slotW}×${slotH} mm, ${artworkRot}°)`, 'success');
+    if (State.hasMixedSizes) {
+      showToast(State.lang === 'en'
+        ? `Auto-Fit: packed ${docPagesLen} mixed-size pages on ${State.totalSheets || 1} sheet(s)`
+        : `Auto-Fit: išdėstyta ${docPagesLen} skirtingų formatų psl. (${State.totalSheets || 1} lank.)`, 'success');
+    } else {
+      showToast(State.lang === 'en'
+        ? `Auto-Fit Max: ${activeCols} × ${activeRows} (${visibleCount} / sheet, ${State.totalSheets || 1} sheet(s), ${slotW}×${slotH} mm, ${artworkRot}°)`
+        : `Auto-Fit Max: ${activeCols} × ${activeRows} (${visibleCount} vnt./lanke, ${State.totalSheets || 1} lank., ${slotW}×${slotH} mm, ${artworkRot}°)`, 'success');
+    }
   }
 };
 

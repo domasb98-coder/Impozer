@@ -694,9 +694,21 @@ async function run() {
       const p1Ok = pages[0] && Math.abs(pages[0].widthMm - 90) < 0.5 && Math.abs(pages[0].heightMm - 50) < 0.5;
       const p2Ok = pages[1] && pages[1].sourceRotation === 90 && Math.abs(pages[1].widthMm - 50) < 0.5 && Math.abs(pages[1].heightMm - 90) < 0.5;
       const p3Ok = pages[2] && Math.abs(pages[2].widthMm - 105) < 0.5 && Math.abs(pages[2].heightMm - 148) < 0.5;
-      return { ok: pages.length === 3 && p1Ok && p2Ok && p3Ok, count: pages.length };
+      // Also test Step & Repeat + Auto-Fit Max on SRA3 (320x450) with this mixed-size PDF
+      State.sheetPreset = 'SRA3';
+      State.sheetWidth = 320;
+      State.sheetHeight = 450;
+      State.mode = 'step_repeat';
+      State.impositionMode = 'step_repeat';
+      if (window.state) { state.mode = 'step_repeat'; state.impositionMode = 'step_repeat'; }
+      const selMode = document.getElementById('selectMode');
+      if (selMode) selMode.value = 'step_repeat';
+      document.getElementById('btnAutoFitMax')?.click();
+      const s1Slots = (typeof window.getActiveSheetSlots === 'function' ? window.getActiveSheetSlots() : []);
+      const stepRepeatOk = !State.hasMixedSizes && s1Slots.length > 4 && s1Slots.length === State.cols * State.rows && s1Slots.every(s => s.page === 1);
+      return { ok: pages.length === 3 && p1Ok && p2Ok && p3Ok && stepRepeatOk, count: pages.length, s1Count: s1Slots.length };
     });
-    record('Multi-Page Rotate & CropBox Import', multiPageRotCheck.ok, `pages=${multiPageRotCheck.count}`);
+    record('Multi-Page Rotate & CropBox Import', multiPageRotCheck.ok, `pages=${multiPageRotCheck.count}, stepRepeatS1=${multiPageRotCheck.s1Count}`);
 
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
