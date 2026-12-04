@@ -673,6 +673,31 @@ async function run() {
       `sheet=${matchSheetCheck.w}x${matchSheetCheck.h}mm`
     );
 
+    // 5e2. Multi-page PDF import with /Rotate 90 and inset CropBox
+    const multiPageRotCheck = await page.evaluate(async () => {
+      const mmToPt = 72 / 25.4;
+      const doc = await PDFLib.PDFDocument.create();
+      // Page 1: 90x50 normal
+      doc.addPage([90 * mmToPt, 50 * mmToPt]);
+      // Page 2: 90x50 with /Rotate 90 -> effective 50x90
+      const p2 = doc.addPage([90 * mmToPt, 50 * mmToPt]);
+      p2.setRotation(PDFLib.degrees(90));
+      // Page 3: 125x168 MediaBox with 10mm inset CropBox -> effective 105x148
+      const p3 = doc.addPage([125 * mmToPt, 168 * mmToPt]);
+      p3.setCropBox(10 * mmToPt, 10 * mmToPt, 105 * mmToPt, 148 * mmToPt);
+      const bytes = await doc.save();
+      const file = new File([bytes], '04_multipage_mixed_sizes_rotations.pdf', { type: 'application/pdf' });
+      await window.handleFileUpload([file]);
+      const modal = document.getElementById('importCropModal');
+      if (modal) modal.classList.add('hidden');
+      const pages = State.pdfPages || [];
+      const p1Ok = pages[0] && Math.abs(pages[0].widthMm - 90) < 0.5 && Math.abs(pages[0].heightMm - 50) < 0.5;
+      const p2Ok = pages[1] && pages[1].sourceRotation === 90 && Math.abs(pages[1].widthMm - 50) < 0.5 && Math.abs(pages[1].heightMm - 90) < 0.5;
+      const p3Ok = pages[2] && Math.abs(pages[2].widthMm - 105) < 0.5 && Math.abs(pages[2].heightMm - 148) < 0.5;
+      return { ok: pages.length === 3 && p1Ok && p2Ok && p3Ok, count: pages.length };
+    });
+    record('Multi-Page Rotate & CropBox Import', multiPageRotCheck.ok, `pages=${multiPageRotCheck.count}`);
+
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
       const tc = document.getElementById('toastContainer');

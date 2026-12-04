@@ -874,12 +874,21 @@
     const targets = applyAll ? pages : (pages[curPageIdx] ? [pages[curPageIdx]] : []);
 
     targets.forEach(p => {
-      p.customCropMarginsMm = { ...cropM };
+      const pBaseW = Math.max(5, Number(p.nativeWidth) || Number(p.widthMm) || baseW_mm);
+      const pBaseH = Math.max(5, Number(p.nativeHeight) || Number(p.heightMm) || baseH_mm);
+      const maxH = Math.max(0, pBaseW - 5);
+      const maxV = Math.max(0, pBaseH - 5);
+      const cLeft = Math.max(0, Math.min(Number(cropM.left) || 0, maxH));
+      const cRight = Math.max(0, Math.min(Number(cropM.right) || 0, maxH - cLeft));
+      const cTop = Math.max(0, Math.min(Number(cropM.top) || 0, maxV));
+      const cBottom = Math.max(0, Math.min(Number(cropM.bottom) || 0, maxV - cTop));
+
+      p.customCropMarginsMm = { top: cTop, right: cRight, bottom: cBottom, left: cLeft };
       const baseBox = p.baseClipBoxPt || p.clipBoxPt;
-      const lPt = cropM.left * ptPerMm;
-      const rPt = cropM.right * ptPerMm;
-      const tPt = cropM.top * ptPerMm;
-      const bPt = cropM.bottom * ptPerMm;
+      const lPt = cLeft * ptPerMm;
+      const rPt = cRight * ptPerMm;
+      const tPt = cTop * ptPerMm;
+      const bPt = cBottom * ptPerMm;
       if (baseBox) {
         const rot = p.sourceRotation || 0;
         if (rot === 90) {
@@ -888,6 +897,13 @@
             right: baseBox.right - bPt,
             bottom: baseBox.bottom + rPt,
             top: baseBox.top - lPt
+          };
+        } else if (rot === 180) {
+          p.clipBoxPt = {
+            left: baseBox.left + rPt,
+            right: baseBox.right - lPt,
+            bottom: baseBox.bottom + tPt,
+            top: baseBox.top - bPt
           };
         } else if (rot === 270) {
           p.clipBoxPt = {
@@ -905,8 +921,8 @@
           };
         }
       }
-      const newW = Math.max(5, Math.round((baseW_mm - cropM.left - cropM.right) * 100) / 100);
-      const newH = Math.max(5, Math.round((baseH_mm - cropM.top - cropM.bottom) * 100) / 100);
+      const newW = Math.max(5, Math.round((pBaseW - cLeft - cRight) * 100) / 100);
+      const newH = Math.max(5, Math.round((pBaseH - cTop - cBottom) * 100) / 100);
       p.width = newW;
       p.height = newH;
       p.widthMm = newW;
@@ -4697,7 +4713,7 @@ function updateStatusBadge() {
     if ((w === 148 && h === 210) || (w === 210 && h === 148)) label = `A5 (${w}×${h})`;
     else if ((w === 210 && h === 297) || (w === 297 && h === 210)) label = `A4 (${w}×${h})`;
     else if ((w === 105 && h === 148) || (w === 148 && h === 105)) label = `A6 (${w}×${h})`;
-    else if ((w === 90 && h === 50) || (w === 50 && h === 90)) label = `Vizitinė (${w}×${h})`;
+    else if ((w === 90 && h === 50) || (w === 50 && h === 90)) label = `${State.lang === 'en' ? 'Card' : 'Vizitinė'} (${w}×${h})`;
     else if ((w === 85 && h === 55) || (w === 55 && h === 85)) label = `Euro (${w}×${h})`;
     else if ((w === 99 && h === 210) || (w === 210 && h === 99)) label = `DL (${w}×${h})`;
     aspectBadge.textContent = label;
@@ -8054,7 +8070,25 @@ async function handlePdfUpload(fileOrFiles) {
   }
   applyCleanInitial1x1Grid(first.widthMm, first.heightMm, indexedPages.length);
   if (State.matchSheetToFile && typeof window.fitSheetToFile === 'function') {
-    window.fitSheetToFile(true);
+    if (indexedPages.length > 1) {
+      const maxPageW = indexedPages.reduce((m, p) => Math.max(m, Number(p.widthMm) || 0), first.widthMm);
+      const maxPageH = indexedPages.reduce((m, p) => Math.max(m, Number(p.heightMm) || 0), first.heightMm);
+      const bleedMm = Math.max(0, Number(State.bleedMm) || 0);
+      State.sheetPreset = 'custom';
+      State.sheetWidth = +(maxPageW + 2 * bleedMm).toFixed(2);
+      State.sheetHeight = +(maxPageH + 2 * bleedMm).toFixed(2);
+      if (window.state) {
+        state.sheetPreset = 'custom';
+        state.sheetWidth = State.sheetWidth;
+        state.sheetHeight = State.sheetHeight;
+        if (state.sheet) { state.sheet.width = State.sheetWidth; state.sheet.height = State.sheetHeight; }
+      }
+      if (UI.selectSheetPreset) UI.selectSheetPreset.value = 'custom';
+      if (UI.inputSheetWidth) UI.inputSheetWidth.value = State.sheetWidth;
+      if (UI.inputSheetHeight) UI.inputSheetHeight.value = State.sheetHeight;
+    } else {
+      window.fitSheetToFile(true);
+    }
   }
   recalculateImposition();
   updateStatusBadge();
@@ -13788,12 +13822,21 @@ setTimeout(() => {
     const targets = applyAll ? pages : (pages[curPageIdx] ? [pages[curPageIdx]] : []);
 
     targets.forEach(p => {
-      p.customCropMarginsMm = { ...cropM };
+      const pBaseW = Math.max(5, Number(p.nativeWidth) || Number(p.widthMm) || baseW_mm);
+      const pBaseH = Math.max(5, Number(p.nativeHeight) || Number(p.heightMm) || baseH_mm);
+      const maxH = Math.max(0, pBaseW - 5);
+      const maxV = Math.max(0, pBaseH - 5);
+      const cLeft = Math.max(0, Math.min(Number(cropM.left) || 0, maxH));
+      const cRight = Math.max(0, Math.min(Number(cropM.right) || 0, maxH - cLeft));
+      const cTop = Math.max(0, Math.min(Number(cropM.top) || 0, maxV));
+      const cBottom = Math.max(0, Math.min(Number(cropM.bottom) || 0, maxV - cTop));
+
+      p.customCropMarginsMm = { top: cTop, right: cRight, bottom: cBottom, left: cLeft };
       const baseBox = p.baseClipBoxPt || p.clipBoxPt;
-      const lPt = cropM.left * ptPerMm;
-      const rPt = cropM.right * ptPerMm;
-      const tPt = cropM.top * ptPerMm;
-      const bPt = cropM.bottom * ptPerMm;
+      const lPt = cLeft * ptPerMm;
+      const rPt = cRight * ptPerMm;
+      const tPt = cTop * ptPerMm;
+      const bPt = cBottom * ptPerMm;
       if (baseBox) {
         const rot = p.sourceRotation || 0;
         if (rot === 90) {
@@ -13802,6 +13845,13 @@ setTimeout(() => {
             right: baseBox.right - bPt,
             bottom: baseBox.bottom + rPt,
             top: baseBox.top - lPt
+          };
+        } else if (rot === 180) {
+          p.clipBoxPt = {
+            left: baseBox.left + rPt,
+            right: baseBox.right - lPt,
+            bottom: baseBox.bottom + tPt,
+            top: baseBox.top - bPt
           };
         } else if (rot === 270) {
           p.clipBoxPt = {
@@ -13819,8 +13869,8 @@ setTimeout(() => {
           };
         }
       }
-      const newW = Math.max(5, Math.round((baseW_mm - cropM.left - cropM.right) * 100) / 100);
-      const newH = Math.max(5, Math.round((baseH_mm - cropM.top - cropM.bottom) * 100) / 100);
+      const newW = Math.max(5, Math.round((pBaseW - cLeft - cRight) * 100) / 100);
+      const newH = Math.max(5, Math.round((pBaseH - cTop - cBottom) * 100) / 100);
       p.width = newW;
       p.height = newH;
       p.widthMm = newW;
