@@ -1284,6 +1284,103 @@ async function run() {
     });
     record('Plotter Mark OPOS Safe Zone', oposSafeCheck.ok, `clear=${oposSafeCheck.clearAutoFit}/${oposSafeCheck.clearAfterToggle}mm, gridOn=${oposSafeCheck.gridOn}, gridOff=${oposSafeCheck.gridOff}, afterToggle=${oposSafeCheck.gridToggle}`);
 
+    // 5e9. 1-Page Sheetwise Duplex (identical Front/Back, sheet-relative mirroring + Back Offset X/Y, 2-page PDF export)
+    const singleDuplexCheck = await page.evaluate(async () => {
+      const mmToPt = 72 / 25.4;
+      const wMm = 90, hMm = 50;
+      const doc = await PDFLib.PDFDocument.create();
+      const pg = doc.addPage([wMm * mmToPt, hMm * mmToPt]);
+      pg.drawRectangle({ x: 4, y: 4, width: wMm * mmToPt - 8, height: hMm * mmToPt - 8, color: PDFLib.rgb(0.2, 0.35, 0.7) });
+      const file = new File([await doc.save()], '08_single_page_duplex_card.pdf', { type: 'application/pdf' });
+      await window.handleFileUpload([file]);
+      document.getElementById('importCropModal')?.classList.add('hidden');
+
+      State.sheetPreset = 'SRA3'; State.sheetWidth = 320; State.sheetHeight = 450;
+      State.autoCenter = false;
+      if (State.margins) { State.margins.centerOnSheet = false; State.margins.left = 10; State.margins.right = 10; State.margins.top = 10; State.margins.bottom = 10; }
+      const chkCenter = document.getElementById('checkAutoCenter');
+      if (chkCenter) chkCenter.checked = false;
+      State.marginSide = 10; State.marginTop = 10; State.marginBottom = 10;
+      State.cols = 2; State.rows = 2; State.gutterX = 4; State.gutterY = 4;
+      State.bleedMm = 0; State.autoBleed = false; State.cutContourEnabled = false;
+      State.mode = 'step_repeat'; State.impositionMode = 'step_repeat';
+      if (window.state) { state.mode = 'step_repeat'; state.impositionMode = 'step_repeat'; }
+      State.printStyle = 'sheetwise';
+      State.backOffsetX = 1.5;
+      State.backOffsetY = -0.5;
+      const selStyle = document.getElementById('selectPrintStyle');
+      if (selStyle) { selStyle.value = 'sheetwise'; selStyle.dispatchEvent(new Event('change')); }
+      else { recalculateImposition(); updateSideButtonsUI(); }
+
+      const backBtn = document.getElementById('btnSideBack');
+      const backBtnEnabled = Boolean(backBtn && !backBtn.disabled);
+      const frontSlots = (State.slots || []).filter(s => (s.side || 'front') === 'front');
+      const backSlots = (State.slots || []).filter(s => s.side === 'back');
+
+      // Switch to Back view and check active slots
+      if (backBtn) backBtn.click();
+      const activeBackSlots = window.getActiveSheetSlots ? window.getActiveSheetSlots() : backSlots;
+
+      // Verify exact sheet-relative mirroring + Back Offset X/Y on every slot
+      let maxMirrorErr = 0;
+      for (let i = 0; i < Math.min(frontSlots.length, backSlots.length); i++) {
+        const fs = frontSlots[i], bs = backSlots[i];
+        const expX = State.sheetWidth - fs.x - fs.width + 1.5;
+        const expY = fs.y - 0.5;
+        maxMirrorErr = Math.max(maxMirrorErr, Math.abs(bs.x - expX), Math.abs(bs.y - expY));
+      }
+      const allBackPage1 = backSlots.length > 0 && backSlots.every(s => s.page === 1);
+
+      // Export PDF and capture drawPage coordinates per page
+      const drawnByPage = new Map();
+      const origDrawPage = PDFLib.PDFPage.prototype.drawPage;
+      PDFLib.PDFPage.prototype.drawPage = function(emb, opts) {
+        if (!drawnByPage.has(this)) drawnByPage.set(this, []);
+        drawnByPage.get(this).push({ x: opts?.x || 0, y: opts?.y || 0 });
+        return origDrawPage.call(this, emb, opts);
+      };
+      let capturedBlob = null;
+      const origDl = window.triggerRealDownload;
+      window.triggerRealDownload = (blob) => { capturedBlob = blob; };
+      try {
+        await window.downloadImpositionPDF();
+      } finally {
+        PDFLib.PDFPage.prototype.drawPage = origDrawPage;
+        window.triggerRealDownload = origDl;
+        State.backOffsetX = 0; State.backOffsetY = 0;
+        State.autoCenter = true;
+        if (State.margins) State.margins.centerOnSheet = true;
+        if (chkCenter) chkCenter.checked = true;
+        State.printStyle = 'single'; State.currentSide = 'front';
+        if (window.state) window.state.currentSide = 'front';
+      }
+
+      let pdfPageCount = 0;
+      let pdfBackXMatch = false;
+      if (capturedBlob) {
+        const outDoc = await PDFLib.PDFDocument.load(await capturedBlob.arrayBuffer());
+        pdfPageCount = outDoc.getPageCount();
+        const pageEntries = Array.from(drawnByPage.values());
+        if (pageEntries.length === 2 && pageEntries[0].length === 4 && pageEntries[1].length === 4) {
+          const fMinXPt = Math.min(...pageEntries[0].map(p => p.x));
+          const bMaxXPt = Math.max(...pageEntries[1].map(p => p.x));
+          // Front left-most slot at x=10mm -> Back mirrored right-most slot at x = 320 - 10 - 90 + 1.5 = 221.5mm
+          const expBackMaxXPt = (320 - (fMinXPt / mmToPt) - wMm + 1.5) * mmToPt;
+          pdfBackXMatch = Math.abs(bMaxXPt - expBackMaxXPt) < 0.5;
+        }
+      }
+
+      return {
+        ok: backBtnEnabled && frontSlots.length === 4 && activeBackSlots.length === 4 && allBackPage1 && maxMirrorErr < 0.05 && pdfPageCount === 2 && pdfBackXMatch,
+        front: frontSlots.length,
+        back: activeBackSlots.length,
+        maxMirrorErr: +maxMirrorErr.toFixed(3),
+        pdfPages: pdfPageCount,
+        pdfBackXMatch
+      };
+    });
+    record('1-Page Sheetwise Duplex & Mirroring', singleDuplexCheck.ok, `front=${singleDuplexCheck.front}, back=${singleDuplexCheck.back}, mirrorErr=${singleDuplexCheck.maxMirrorErr}mm, pdfPages=${singleDuplexCheck.pdfPages}, pdfBackXMatch=${singleDuplexCheck.pdfBackXMatch}`);
+
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
       const tc = document.getElementById('toastContainer');

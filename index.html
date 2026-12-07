@@ -4174,19 +4174,13 @@ function recalculateImposition() {
 
   function createMirroredBackSlots(frontSlots, backPageResolver) {
     if (!frontSlots || frontSlots.length === 0) return [];
-    let blockMinX = Infinity, blockMaxX = -Infinity;
-    frontSlots.forEach(s => {
-      if (s.x < blockMinX) blockMinX = s.x;
-      if (s.x + s.width > blockMaxX) blockMaxX = s.x + s.width;
-    });
-    if (!Number.isFinite(blockMinX) || !Number.isFinite(blockMaxX)) return [];
     const mirrored = [];
+    const bOffX = Number(State.backOffsetX) || 0;
+    const bOffY = Number(State.backOffsetY) || 0;
     frontSlots.forEach((fs, idx) => {
       const backItem = backPageResolver(fs, idx);
       if (!backItem || backItem.pageNumber == null) return;
-      const bOffX = Number(State.backOffsetX) || 0;
-      const bOffY = Number(State.backOffsetY) || 0;
-      const mirroredX = Math.round((blockMaxX - (fs.x - blockMinX) - fs.width + bOffX) * 100) / 100;
+      const mirroredX = Math.round((sheetW - fs.x - fs.width + bOffX) * 100) / 100;
       const mirroredY = Math.round((fs.y + bOffY) * 100) / 100;
       mirrored.push({
         id: nextSlotId++,
@@ -4841,6 +4835,10 @@ function recalculateImposition() {
         for (let s = 0; s < list.length; s++) {
           const fSlots = buildStepRepeatSheet(s, 'front', list[s]);
           fSlots.forEach(sl => nextSlots.push(sl));
+          if (isSheetwise && list.length === 1) {
+            const bSlots = createMirroredBackSlots(fSlots, () => list[0]);
+            bSlots.forEach(sl => nextSlots.push(sl));
+          }
         }
       }
     } else if (isRepeatSet) {
@@ -4852,6 +4850,10 @@ function recalculateImposition() {
       }
       const fSlots = buildGridSlotsForSheet(0, 'front', fCells);
       fSlots.forEach(sl => nextSlots.push(sl));
+      if (isSheetwise && list.length === 1) {
+        const bSlots = createMirroredBackSlots(fSlots, () => list[0]);
+        bSlots.forEach(sl => nextSlots.push(sl));
+      }
       State._repeatSetFullSets = Math.floor(slotsPerSheet / Math.max(1, list.length));
       State._repeatSetItems = fSlots.length;
     } else {
@@ -4882,7 +4884,12 @@ function recalculateImposition() {
               const seqIdx = (s * slotsPerSheet + slotIdx) % expandedPages.length;
               fCells.push(expandedPages[seqIdx]);
             }
-            buildGridSlotsForSheet(s, 'front', fCells).forEach(sl => nextSlots.push(sl));
+            const fSlots = buildGridSlotsForSheet(s, 'front', fCells);
+            fSlots.forEach(sl => nextSlots.push(sl));
+            if (isSheetwise && expandedPages.length === 1) {
+              const bSlots = createMirroredBackSlots(fSlots, () => expandedPages[0]);
+              bSlots.forEach(sl => nextSlots.push(sl));
+            }
           }
         }
       } else {
@@ -4917,7 +4924,12 @@ function recalculateImposition() {
                 fCells[pos] = expandedPages[idx];
               }
             }
-            buildGridSlotsForSheet(s, 'front', fCells).forEach(sl => nextSlots.push(sl));
+            const fSlots = buildGridSlotsForSheet(s, 'front', fCells);
+            fSlots.forEach(sl => nextSlots.push(sl));
+            if (isSheetwise && expandedPages.length === 1) {
+              const bSlots = createMirroredBackSlots(fSlots, () => expandedPages[0]);
+              bSlots.forEach(sl => nextSlots.push(sl));
+            }
           }
         }
       }
