@@ -323,6 +323,11 @@
         <span class="layout-toggle-label" id="layoutToggleLabel">PC</span>
       </button>
 
+      <button id="btnCepLoadAi" type="button" class="hidden h-[24px] flex items-center gap-1.5 px-2.5 bg-[#d97706] hover:bg-[#f59e0b] text-white border border-[#f59e0b] rounded-[2px] text-[11px] font-semibold transition cursor-pointer whitespace-nowrap" title="Load active Adobe Illustrator document">
+        <svg class="pp-icon w-3.5 h-3.5 text-white" viewBox="0 0 24 24"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M4 19h16"/></svg>
+        <span>AI → Load</span>
+      </button>
+
       <button id="btnOpenPdf" class="h-[24px] flex items-center gap-1.5 px-2.5 bg-[#4a4d52] hover:bg-[#5a5e65] text-white border border-[#6b7280] rounded-[2px] text-[11px] font-semibold transition cursor-pointer whitespace-nowrap" title="Atidaryti PDF arba PNG/JPEG failą">
         <svg class="pp-icon w-3.5 h-3.5 text-white" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
         <span data-i18n="open">Atidaryti</span>
@@ -14729,6 +14734,130 @@ setTimeout(() => {
     if (!State.pdfPages || State.pdfPages.length === 0) return;
     modal.classList.remove('hidden');
     loadPageForCrop(pageIdx);
+  };
+})();
+
+/* ==========================================================================
+   ADOBE ILLUSTRATOR CEP 12 BRIDGE (Inactive in standard browser mode)
+   ========================================================================== */
+(function initAdobeCepBridge() {
+  const isCEP = typeof window.__adobe_cep__ !== 'undefined';
+  if (!isCEP) return;
+
+  const cepLoadBtn = document.getElementById('btnCepLoadAi');
+  if (cepLoadBtn) cepLoadBtn.classList.remove('hidden');
+
+  const nodeReq = (window.cep_node && typeof window.cep_node.require === 'function')
+    ? window.cep_node.require
+    : null;
+
+  const evalHostScript = (scriptStr) => new Promise((resolve) => {
+    try {
+      window.__adobe_cep__.evalScript(scriptStr, (res) => resolve(res));
+    } catch (err) {
+      resolve(JSON.stringify({ ok: false, error: String(err) }));
+    }
+  });
+
+  if (cepLoadBtn) {
+    cepLoadBtn.addEventListener('click', async () => {
+      if (!nodeReq) {
+        if (typeof showToast === 'function') showToast('CEP Node.js bridge unavailable', 'error');
+        return;
+      }
+      const origHtml = cepLoadBtn.innerHTML;
+      cepLoadBtn.disabled = true;
+      cepLoadBtn.textContent = 'AI...';
+      try {
+        const rawRes = await evalHostScript('exportActiveDocToTempPdf()');
+        let res = null;
+        try { res = JSON.parse(rawRes); } catch (_) { res = { ok: false, error: rawRes || 'Invalid ExtendScript response' }; }
+        if (!res || !res.ok || !res.path) {
+          if (typeof showToast === 'function') showToast(res?.error || 'Could not export active Illustrator document', 'error');
+          return;
+        }
+        const fs = nodeReq('fs');
+        const buf = fs.readFileSync(res.path);
+        const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+        const baseName = String(res.docName || 'IllustratorDoc').replace(/\.(ai|pdf|eps)$/i, '') + '.pdf';
+        State._cepActiveDocFolder = res.docFolder || '';
+        State._cepActiveDocName = res.docName || baseName;
+        const pdfFile = new File([bytes], baseName, { type: 'application/pdf' });
+        if (typeof window.handleFileUpload === 'function') {
+          await window.handleFileUpload([pdfFile]);
+        }
+        if (typeof showToast === 'function') {
+          showToast((State.lang === 'en' ? 'Loaded from AI: ' : 'Įkelta iš AI: ') + baseName, 'success');
+        }
+      } catch (err) {
+        console.error('[CEP] AI -> Load error:', err);
+        if (typeof showToast === 'function') showToast('CEP Load Error: ' + (err?.message || err), 'error');
+      } finally {
+        cepLoadBtn.disabled = false;
+        cepLoadBtn.innerHTML = origHtml;
+      }
+    });
+  }
+
+  // Override triggerRealDownload inside CEP to write directly to disk via Node fs
+  const origTriggerDownload = window.triggerRealDownload;
+  window.triggerRealDownload = async function(content, filename, mimeType = 'application/pdf') {
+    if (!nodeReq) {
+      return typeof origTriggerDownload === 'function' ? origTriggerDownload(content, filename, mimeType) : undefined;
+    }
+    try {
+      const fs = nodeReq('fs');
+      const path = nodeReq('path');
+      const os = nodeReq('os');
+      const defaultDir = (State._cepActiveDocFolder && fs.existsSync(State._cepActiveDocFolder))
+        ? State._cepActiveDocFolder
+        : path.join(os.homedir(), 'Desktop');
+      let targetPath = path.join(defaultDir, filename);
+
+      if (!State._cepActiveDocFolder && window.cep && window.cep.fs && typeof window.cep.fs.showSaveDialogEx === 'function') {
+        const ext = path.extname(filename).replace('.', '') || 'pdf';
+        const dlg = window.cep.fs.showSaveDialogEx('Save Imposed File', defaultDir, [ext], filename, 'PDF File');
+        if (dlg && dlg.err === 0 && dlg.data) {
+          targetPath = dlg.data;
+        } else if (dlg && dlg.err === 0 && !dlg.data) {
+          return; // User cancelled
+        }
+      }
+
+      let outBuf;
+      if (content instanceof Blob) {
+        const ab = await content.arrayBuffer();
+        outBuf = Buffer.from(ab);
+      } else {
+        outBuf = Buffer.from(String(content), 'utf8');
+      }
+      fs.writeFileSync(targetPath, outBuf);
+
+      // Show toast with quick "Open in AI" action button
+      const tc = document.getElementById('toastContainer');
+      if (tc) {
+        const toast = document.createElement('div');
+        toast.className = 'pointer-events-auto flex items-center gap-2 px-3 py-2 rounded-[6px] bg-[#1f2937] border border-[#10b981]/50 text-[11px] text-white shadow-lg';
+        const label = document.createElement('span');
+        label.textContent = (State.lang === 'en' ? 'Saved: ' : 'Išsaugota: ') + path.basename(targetPath);
+        const btnOpen = document.createElement('button');
+        btnOpen.type = 'button';
+        btnOpen.className = 'px-2 py-0.5 rounded bg-[#2680eb] hover:bg-[#378ef0] text-white text-[10px] font-semibold cursor-pointer';
+        btnOpen.textContent = State.lang === 'en' ? 'Open in AI' : 'Atidaryti AI';
+        btnOpen.addEventListener('click', () => {
+          evalHostScript('openPdfInIllustrator(' + JSON.stringify(targetPath) + ')');
+        });
+        toast.appendChild(label);
+        toast.appendChild(btnOpen);
+        tc.appendChild(toast);
+        setTimeout(() => { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 7000);
+      } else if (typeof showToast === 'function') {
+        showToast('Saved: ' + targetPath, 'success');
+      }
+    } catch (err) {
+      console.error('[CEP] File export error:', err);
+      if (typeof showToast === 'function') showToast('CEP Export Error: ' + (err?.message || err), 'error');
+    }
   };
 })();
 
