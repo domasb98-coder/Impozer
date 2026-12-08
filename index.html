@@ -1546,6 +1546,7 @@
                 </label>
                 <select id="selectPlotterMarkStyle" class="w-full h-[26px] bg-[#1e1f22] rounded-[5px] px-1.5 text-[10px] text-[#e4e4e7] cursor-pointer">
                   <option value="dots">Dots (Summa OPOS)</option>
+                  <option value="summa_squares">Squares (Summa OPOS)</option>
                   <option value="corner_l">Corner L-Marks (Graphtec)</option>
                 </select>
               </div>
@@ -5543,6 +5544,24 @@ function drawSlugLine(ctx, sx, sy, sw, sh, mmToPx) {
 function drawPlotterRegistrationMarks(ctx, sx, sy, sw, sh, mmToPx) {
   const markSizeMm = Math.max(1, Number(State.plotterMarkSizeMm) || 4);
   const margin = Math.max(2, Number(State.plotterMarkOffsetMm) || 8) * mmToPx;
+  if (State.plotterMarkStyle === 'summa_squares') {
+    const sqSize = markSizeMm * mmToPx;
+    const half = sqSize / 2;
+    const centers = [
+      { x: sx + margin, y: sy + margin },
+      { x: sx + sw - margin, y: sy + margin },
+      { x: sx + margin, y: sy + sh - margin },
+      { x: sx + sw - margin, y: sy + sh - margin }
+    ];
+    ctx.save();
+    ctx.fillStyle = '#000000';
+    centers.forEach(pt => {
+      ctx.fillRect(pt.x - half, pt.y - half, sqSize, sqSize);
+    });
+    ctx.restore();
+    return;
+  }
+
   if (State.plotterMarkStyle === 'corner_l') {
     const arm = markSizeMm * mmToPx;
     ctx.save();
@@ -9200,6 +9219,21 @@ window.downloadImpositionPDF = async function() {
   ];
 
   function drawOpticalMarks(targetPage) {
+    const markStyle = (document.getElementById('selectPlotterMarkStyle')?.value) || State.plotterMarkStyle || 'dots';
+    if (markStyle === 'summa_squares') {
+      const sqPt = dotR_pt * 2;
+      const half = sqPt / 2;
+      opticalCorners.forEach(pt => {
+        targetPage.drawRectangle({
+          x: pt.x - half,
+          y: pt.y - half,
+          width: sqPt,
+          height: sqPt,
+          color: rgb(0, 0, 0)
+        });
+      });
+      return;
+    }
     opticalCorners.forEach(pt => {
       targetPage.drawCircle({
         x: pt.x,
@@ -11918,7 +11952,11 @@ function setupEventListeners() {
   document.getElementById('checkCutContourEnabled')?.addEventListener('change', syncRightRailActiveStates);
 
   const selPlotterStyle = document.getElementById('selectPlotterMarkStyle');
-  if (selPlotterStyle) selPlotterStyle.addEventListener('change', (e) => { State.plotterMarkStyle = e.target.value; if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas(); });
+  if (selPlotterStyle) selPlotterStyle.addEventListener('change', (e) => {
+    State.plotterMarkStyle = e.target.value;
+    if (typeof window.enforcePlotterSafeGrid === 'function') window.enforcePlotterSafeGrid();
+    if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+  });
   const selSpotColor = document.getElementById('selectSpotColorName');
   if (selSpotColor) selSpotColor.addEventListener('change', (e) => { State.cutSpotColorName = e.target.value || 'CutContour'; });
   const selCutExportMode = document.getElementById('selectCutExportMode');
@@ -13701,6 +13739,26 @@ window.downloadImpositionPDF = async function() {
     const markSizeMm = Math.max(1, Number(State.plotterMarkSizeMm) || 4);
     const m = Math.max(2, Number(State.plotterMarkOffsetMm) || 8) * ptPerMm;
     const markStyle = (document.getElementById('selectPlotterMarkStyle')?.value) || State.plotterMarkStyle || 'dots';
+    if (markStyle === 'summa_squares') {
+      const sqPt = markSizeMm * ptPerMm;
+      const half = sqPt / 2;
+      const centers = [
+        { x: m, y: m },
+        { x: sheetW_pt - m, y: m },
+        { x: m, y: sheetH_pt - m },
+        { x: sheetW_pt - m, y: sheetH_pt - m }
+      ];
+      centers.forEach(pt => {
+        targetPage.drawRectangle({
+          x: pt.x - half,
+          y: pt.y - half,
+          width: sqPt,
+          height: sqPt,
+          color: rgb(0, 0, 0)
+        });
+      });
+      return;
+    }
     if (markStyle === 'corner_l') {
       const arm = markSizeMm * ptPerMm;
       const corners = [

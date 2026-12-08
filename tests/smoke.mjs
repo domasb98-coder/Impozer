@@ -1381,6 +1381,111 @@ async function run() {
     });
     record('1-Page Sheetwise Duplex & Mirroring', singleDuplexCheck.ok, `front=${singleDuplexCheck.front}, back=${singleDuplexCheck.back}, mirrorErr=${singleDuplexCheck.maxMirrorErr}mm, pdfPages=${singleDuplexCheck.pdfPages}, pdfBackXMatch=${singleDuplexCheck.pdfBackXMatch}`);
 
+    // 5e10. Squares (Summa OPOS) Solid Black Registration Marks + Quiet Zone
+    const summaSquaresCheck = await page.evaluate(async () => {
+      const mmToPt = 72 / 25.4;
+      const wMm = 20, hMm = 20;
+      const doc = await PDFLib.PDFDocument.create();
+      const pg = doc.addPage([wMm * mmToPt, hMm * mmToPt]);
+      pg.drawRectangle({ x: 2, y: 2, width: wMm * mmToPt - 4, height: hMm * mmToPt - 4, color: PDFLib.rgb(0.15, 0.6, 0.3) });
+      const file = new File([await doc.save()], '09_summa_squares_sticker.pdf', { type: 'application/pdf' });
+      await window.handleFileUpload([file]);
+      document.getElementById('importCropModal')?.classList.add('hidden');
+
+      State.sheetPreset = 'SRA3'; State.sheetWidth = 320; State.sheetHeight = 450;
+      State.marginTop = 5; State.marginBottom = 5; State.marginSide = 5;
+      if (State.margins) { State.margins.top = 5; State.margins.bottom = 5; State.margins.left = 5; State.margins.right = 5; }
+      State.bleedMm = 2; State.gutterX = 4; State.gutterY = 4;
+      State.autoBleed = true; State.bleedArtwork = true;
+      State.cutContourEnabled = true; State.contourMode = 'box'; State.cutOffsetMm = 0;
+      State.cutExportMode = 'combined';
+      const selExport = document.getElementById('selectCutExportMode');
+      if (selExport) selExport.value = 'combined';
+      State.plotterMarks = true;
+      State.plotterMarkSizeMm = 3;
+      State.plotterMarkOffsetMm = 8;
+
+      const selStyle = document.getElementById('selectPlotterMarkStyle');
+      const hasOption = Boolean(selStyle && Array.from(selStyle.options).some(o => o.value === 'summa_squares'));
+      if (selStyle) { selStyle.value = 'summa_squares'; selStyle.dispatchEvent(new Event('change')); }
+      else { State.plotterMarkStyle = 'summa_squares'; }
+
+      window.resetAndCleanImposition();
+
+      // Part A: Canvas rendering check (4 solid 3x3mm black squares, NO crosshairs/strokes outside)
+      const mmToPx = 2;
+      const c = document.createElement('canvas');
+      c.width = 320 * mmToPx; c.height = 450 * mmToPx;
+      const ctx = c.getContext('2d');
+      drawPlotterRegistrationMarks(ctx, 0, 0, c.width, c.height, mmToPx);
+      const corners = [[8, 8], [312, 8], [8, 442], [312, 442]];
+      const allCentersBlack = corners.every(([cx, cy]) => {
+        const d = ctx.getImageData(cx * mmToPx, cy * mmToPx, 1, 1).data;
+        return d[0] === 0 && d[1] === 0 && d[2] === 0 && d[3] === 255;
+      });
+      // 2.5mm from center (1mm outside 3x3mm square edge) must be empty (no crosshair lines!)
+      const noCrosshair = corners.every(([cx, cy]) => {
+        const dx = cx < 160 ? 2.5 : -2.5;
+        const d = ctx.getImageData(Math.round((cx + dx) * mmToPx), Math.round(cy * mmToPx), 1, 1).data;
+        return d[3] === 0;
+      });
+
+      // Part B: Quiet-zone clearance check
+      const slots = window.getActiveSheetSlots ? window.getActiveSheetSlots() : State.slots;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const s of slots) {
+        minX = Math.min(minX, s.x - State.bleedMm);
+        minY = Math.min(minY, s.y - State.bleedMm);
+        maxX = Math.max(maxX, s.x + s.width + State.bleedMm);
+        maxY = Math.max(maxY, s.y + s.height + State.bleedMm);
+      }
+      const sqInnerEdge = 8 + 1.5; // center 8mm + half of 3mm square = 9.5mm
+      const minClearMm = Math.min(minX - sqInnerEdge, minY - sqInnerEdge, (320 - sqInnerEdge) - maxX, (450 - sqInnerEdge) - maxY);
+
+      // Part C: PDF Export check (4 solid 3x3mm filled black squares, 0 border, 0 mark circles)
+      const sqRects = [];
+      let circleCalls = 0;
+      const origDrawRect = PDFLib.PDFPage.prototype.drawRectangle;
+      const origDrawCircle = PDFLib.PDFPage.prototype.drawCircle;
+      PDFLib.PDFPage.prototype.drawRectangle = function(opts) {
+        const expPt = 3 * mmToPt;
+        if (opts && Math.abs((opts.width || 0) - expPt) < 0.2 && Math.abs((opts.height || 0) - expPt) < 0.2 && !opts.borderWidth) {
+          sqRects.push(opts);
+        }
+        return origDrawRect.call(this, opts);
+      };
+      PDFLib.PDFPage.prototype.drawCircle = function(opts) {
+        circleCalls++;
+        return origDrawCircle.call(this, opts);
+      };
+      let capturedBlob = null;
+      const origDl = window.triggerRealDownload;
+      window.triggerRealDownload = (blob) => { capturedBlob = blob; };
+      try {
+        await window.downloadImpositionPDF();
+      } finally {
+        PDFLib.PDFPage.prototype.drawRectangle = origDrawRect;
+        PDFLib.PDFPage.prototype.drawCircle = origDrawCircle;
+        window.triggerRealDownload = origDl;
+        State.plotterMarkStyle = 'dots';
+        State.plotterMarkSizeMm = 4;
+        State.cutContourEnabled = false;
+        State.cutExportMode = '2page';
+        if (selExport) selExport.value = '2page';
+        if (selStyle) selStyle.value = 'dots';
+      }
+
+      return {
+        ok: hasOption && allCentersBlack && noCrosshair && minClearMm >= 4 && !!capturedBlob && sqRects.length === 4 && circleCalls === 0,
+        canvasBlack: allCentersBlack,
+        noCrosshair,
+        clearMm: +minClearMm.toFixed(2),
+        pdfSquares: sqRects.length,
+        pdfCircles: circleCalls
+      };
+    });
+    record('Squares (Summa OPOS) Marks & Quiet Zone', summaSquaresCheck.ok, `canvasBlack=${summaSquaresCheck.canvasBlack}, noCrosshair=${summaSquaresCheck.noCrosshair}, clear=${summaSquaresCheck.clearMm}mm, pdfSquares=${summaSquaresCheck.pdfSquares}, pdfCircles=${summaSquaresCheck.pdfCircles}`);
+
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
       const tc = document.getElementById('toastContainer');
