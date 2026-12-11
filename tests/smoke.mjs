@@ -2186,7 +2186,7 @@ async function run() {
       const section = document.getElementById('inlinePageQtySection');
       const layoutTab = document.getElementById('tabPanelLayout');
 
-      // Part A: 1-page PDF -> Page Quantities visible inline (P.1), typing 3 + clicking Apply renders exactly 3 items
+      // Part A1: 1-page PDF in Step & Repeat mode on 2x6 grid -> P.1=4 + Apply renders EXACTLY 4 items on Sheet 1
       const doc1 = await PDFLib.PDFDocument.create();
       const pg1 = doc1.addPage([90 * mmToPt, 50 * mmToPt]);
       pg1.drawRectangle({ x: 8, y: 8, width: 70, height: 34, color: PDFLib.rgb(0.85, 0.2, 0.2) });
@@ -2197,11 +2197,11 @@ async function run() {
       State.sheetPreset = 'SRA3'; State.sheetWidth = 320; State.sheetHeight = 450;
       State.mode = 'step_repeat'; State.impositionMode = 'step_repeat';
       if (window.state) { state.mode = 'step_repeat'; state.impositionMode = 'step_repeat'; }
-      State.cols = 3; State.rows = 4; State.gutterX = 2; State.gutterY = 2;
+      State.cols = 2; State.rows = 6; State.gutterX = 2; State.gutterY = 2;
       const elCols = document.getElementById('inputCols');
       const elRows = document.getElementById('inputRows');
-      if (elCols) elCols.value = '3';
-      if (elRows) elRows.value = '4';
+      if (elCols) elCols.value = '2';
+      if (elRows) elRows.value = '6';
       State.bleedMm = 0; State.autoBleed = false; State.bleedArtwork = false;
       State.cutContourEnabled = false; State.plotterMarks = false;
       State.duplexEnabled = false; State.printStyle = 'simplex';
@@ -2210,10 +2210,25 @@ async function run() {
 
       const singleInputs = Array.from(section?.querySelectorAll('.qty-page-input') || []);
       const singleVisibleOk = Boolean(section && !section.classList.contains('hidden') && layoutTab?.contains(section) && singleInputs.length === 1 && btnApplyLayout);
-      if (singleInputs[0]) { singleInputs[0].value = '3'; singleInputs[0].dispatchEvent(new Event('input', { bubbles: true })); }
+      if (singleInputs[0]) { singleInputs[0].value = '4'; singleInputs[0].dispatchEvent(new Event('input', { bubbles: true })); }
       btnApplyLayout?.click();
-      const singleSlots3 = (window.getActiveSheetSlots ? window.getActiveSheetSlots() : State.slots) || [];
-      const singleQty3Ok = singleSlots3.length === 3 && singleSlots3.every(s => s.page === 1);
+      const srSlots4 = (window.getActiveSheetSlots ? window.getActiveSheetSlots() : State.slots) || [];
+      const srHitboxes4 = Array.isArray(window.renderedItemHitboxes) ? window.renderedItemHitboxes.length : -1;
+      const singleQty4StepRepeatOk = State.mode === 'step_repeat' && srSlots4.length === 4 && srHitboxes4 === 4 && srSlots4.every(s => s.page === 1);
+
+      // Part A2: 1-page PDF starting at 1x1 grid -> P.1=4 + Apply auto-expands grid & renders 4 items on Sheet 1
+      document.getElementById('btnQtyResetAll')?.click();
+      State.cols = 1; State.rows = 1;
+      if (window.state) { state.cols = 1; state.rows = 1; }
+      if (elCols) elCols.value = '1';
+      if (elRows) elRows.value = '1';
+      recalculateImposition();
+      const singleInputs1x1 = Array.from(section?.querySelectorAll('.qty-page-input') || []);
+      if (singleInputs1x1[0]) { singleInputs1x1[0].value = '4'; singleInputs1x1[0].dispatchEvent(new Event('input', { bubbles: true })); }
+      btnApplyLayout?.click();
+      const expandSlots4 = (window.getActiveSheetSlots ? window.getActiveSheetSlots() : State.slots) || [];
+      const expandHitboxes4 = Array.isArray(window.renderedItemHitboxes) ? window.renderedItemHitboxes.length : -1;
+      const expand1x1Ok = (State.cols * State.rows >= 4) && expandSlots4.length === 4 && expandHitboxes4 === 4;
 
       // Change Columns=2, Rows=3 and click Apply -> updates grid immediately
       if (elCols) elCols.value = '2';
@@ -2267,9 +2282,10 @@ async function run() {
       const pendingBeforeApply = State.pdfPages[0]?.copies === 6 && State.pdfPages[1]?.copies === 6;
       btnApplyLayout?.click();
       const customSlots = (window.getActiveSheetSlots ? window.getActiveSheetSlots() : State.slots) || [];
+      const customHitboxes = Array.isArray(window.renderedItemHitboxes) ? window.renderedItemHitboxes.length : -1;
       const customPages = customSlots.map(s => s.page);
       const expectedOrder = [1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2];
-      const applyOk = pendingBeforeApply && customPages.length === 12 && expectedOrder.every((v, i) => customPages[i] === v);
+      const applyOk = pendingBeforeApply && customPages.length === 12 && customHitboxes === 12 && expectedOrder.every((v, i) => customPages[i] === v);
 
       // Verify Layout tab has zero vertical overflow on 1920x1080 with inline Page Quantities visible
       const sc = document.getElementById('inspectorScrollContainer');
@@ -2324,12 +2340,12 @@ async function run() {
       const resetOk = State.pdfPages[0]?.copies === 1 && State.pdfPages[1]?.copies === 1;
 
       return {
-        ok: singleVisibleOk && singleQty3Ok && gridApplyOk && nupHiddenOk && listedOk && splitOk && applyOk && enterOk && layoutNoOverflow1080 && pdfOk && autoFitPreservedOk && resetOk,
-        singleVisibleOk, singleQty3Ok, gridApplyOk, splitOk, applyOk, enterOk, layoutNoOverflow1080, pdfOk, pdfP1, pdfP2, autoFitPreservedOk
+        ok: singleVisibleOk && singleQty4StepRepeatOk && expand1x1Ok && gridApplyOk && nupHiddenOk && listedOk && splitOk && applyOk && enterOk && layoutNoOverflow1080 && pdfOk && autoFitPreservedOk && resetOk,
+        singleVisibleOk, singleQty4StepRepeatOk, expand1x1Ok, gridApplyOk, splitOk, applyOk, enterOk, layoutNoOverflow1080, pdfOk, pdfP1, pdfP2, autoFitPreservedOk
       };
     });
     if (prevVpQty) await page.setViewportSize(prevVpQty);
-    record('Inline Page Quantities (1+ Pages) & Layout Apply', qtyCopiesCheck.ok, `1pg=${qtyCopiesCheck.singleVisibleOk}/${qtyCopiesCheck.singleQty3Ok}, gridApply=${qtyCopiesCheck.gridApplyOk}, split=${qtyCopiesCheck.splitOk}, apply=${qtyCopiesCheck.applyOk}, enter=${qtyCopiesCheck.enterOk}, pdf=${qtyCopiesCheck.pdfP1}+${qtyCopiesCheck.pdfP2}, overflow1080Ok=${qtyCopiesCheck.layoutNoOverflow1080}`);
+    record('Inline Page Quantities (Step&Repeat, 1x1 Expand & PDF)', qtyCopiesCheck.ok, `sr4=${qtyCopiesCheck.singleQty4StepRepeatOk}, exp1x1=${qtyCopiesCheck.expand1x1Ok}, gridApply=${qtyCopiesCheck.gridApplyOk}, split=${qtyCopiesCheck.splitOk}, apply=${qtyCopiesCheck.applyOk}, enter=${qtyCopiesCheck.enterOk}, pdf=${qtyCopiesCheck.pdfP1}+${qtyCopiesCheck.pdfP2}, overflow1080Ok=${qtyCopiesCheck.layoutNoOverflow1080}`);
 
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {

@@ -4289,6 +4289,7 @@ function recalculateImposition() {
   const isDuplicateChecked = Boolean(state.duplicatePages || State.duplicatePages || (chkDupEl && chkDupEl.checked));
 
   const expandedPages = window.getExpandedPagesList();
+  const hasCustomQty = typeof window.hasCustomPageCopies === 'function' && window.hasCustomPageCopies();
   const hasExplicitEmptyState = (
     Number(state.docPageCount) === 0 &&
     (!Array.isArray(state.pdfPages) || state.pdfPages.length === 0) &&
@@ -4310,7 +4311,7 @@ function recalculateImposition() {
     if (typeof renderManualSlotsPanel === 'function') renderManualSlotsPanel();
     return;
   }
-  const hasMixedSizes = !isBookletLike && !isManualMode && !isStepRepeat && window.hasMixedPageSizes(expandedPages);
+  const hasMixedSizes = !isBookletLike && !isManualMode && (!isStepRepeat || hasCustomQty) && window.hasMixedPageSizes(expandedPages);
   State.hasMixedSizes = hasMixedSizes;
   if (window.state) window.state.hasMixedSizes = hasMixedSizes;
 
@@ -4945,7 +4946,7 @@ function recalculateImposition() {
           }
         }
       }
-    } else if (isStepRepeat) {
+    } else if (isStepRepeat && !hasCustomQty) {
       // STEP & REPEAT: 1 full sheet per source page (or front/back pair in Sheetwise).
       // Adapts grid cell size per sheet when pages have mixed sizes so larger pages never overlap or clip.
       const buildStepRepeatSheet = (sheetIdx, side, item) => {
@@ -5013,7 +5014,7 @@ function recalculateImposition() {
           }
         }
       }
-    } else if (isRepeatSet) {
+    } else if (isRepeatSet && !hasCustomQty) {
       // REPEAT SET (Uniform sizes): cycle all source pages [P1..PN] across all slots on Sheet 1
       const list = expandedPages.length > 0 ? expandedPages : [{ pageNumber: 1, width: firstW, height: firstH }];
       const fCells = [];
@@ -5030,7 +5031,7 @@ function recalculateImposition() {
       State._repeatSetItems = fSlots.length;
     } else {
       // SEQUENTIAL / N-UP / CUT & STACK (ALWAYS ALL SHEETS, NEVER STOP AT 1 SHEET)
-      if (isDuplicateChecked && expandedPages.length > 0) {
+      if (isDuplicateChecked && !hasCustomQty && expandedPages.length > 0) {
         if (isSheetwise && expandedPages.length >= 2) {
           const frontPages = expandedPages.filter((_, i) => i % 2 === 0);
           const backPages = expandedPages.filter((_, i) => i % 2 === 1);
@@ -6375,14 +6376,8 @@ window.resetAndCleanImposition = function() {
   if (hasCustomQty) {
     state.duplicatePages = false;
     State.duplicatePages = false;
-    if (state.mode === 'step_repeat' || state.impositionMode === 'step_repeat' || state.mode === 'repeat_set' || state.impositionMode === 'repeat_set') {
-      state.mode = 'sequential';
-      State.mode = 'sequential';
-      state.impositionMode = 'sequential';
-      State.impositionMode = 'sequential';
-      const modeSel = document.getElementById('impositionMode') || document.getElementById('selectMode');
-      if (modeSel) modeSel.value = 'sequential';
-    }
+    const chkDup = document.getElementById('checkDuplicatePages');
+    if (chkDup) chkDup.checked = false;
   } else if (docPagesLen <= 1) {
     state.duplicatePages = true;
     State.duplicatePages = true;
@@ -16003,24 +15998,22 @@ setTimeout(() => {
       if (window.state) { window.state.duplicatePages = false; window.state.duplicatePage = false; }
       const chkDup = document.getElementById('checkDuplicatePages');
       if (chkDup) chkDup.checked = false;
-      const curM = State.mode || State.impositionMode || 'sequential';
-      if (curM === 'step_repeat' || curM === 'repeat_set') {
-        State.mode = 'sequential';
-        State.impositionMode = 'sequential';
-        if (window.state) { window.state.mode = 'sequential'; window.state.impositionMode = 'sequential'; }
-        const sel = document.getElementById('impositionMode');
-        if (sel) sel.value = 'sequential';
-      }
     }
+    State.isManualLocked = false;
+    if (window.state) state.isManualLocked = false;
     hasDirtyDraft = false;
     updateTotalBadge();
     if (typeof recalculateImposition === 'function') recalculateImposition();
     if (typeof updateStatusBadge === 'function') updateStatusBadge();
+    if (typeof updateSheetNavigationUI === 'function') updateSheetNavigationUI();
+    if (typeof window.updateSlotCounter === 'function') window.updateSlotCounter();
     if (typeof ensureVisibleSheetPagesRendered === 'function') ensureVisibleSheetPagesRendered();
     if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
   };
 
   const commitAllLayoutInputs = (withFlash = true) => {
+    const prevCols = Number(State.cols) || 1;
+    const prevRows = Number(State.rows) || 1;
     // 1. Commit Grid, Gutters, Margins & Back Offset inputs
     const numVal = (id, min, max) => {
       const el = document.getElementById(id);
@@ -16073,6 +16066,7 @@ setTimeout(() => {
     // 2. Commit all per-page copy quantity draft inputs
     const pages = Array.isArray(State.pdfPages) ? State.pdfPages : [];
     const inputs = Array.from(listEl.querySelectorAll('.qty-page-input'));
+    let totalCommitted = 0;
     inputs.forEach((inp) => {
       const idx = Number(inp.getAttribute('data-page-idx'));
       if (!Number.isInteger(idx) || !pages[idx]) return;
@@ -16080,7 +16074,18 @@ setTimeout(() => {
       inp.value = String(val);
       pages[idx].copies = val;
       pages[idx].qty = val;
+      totalCommitted += val;
     });
+
+    // 3. Smart 1x1 grid auto-expand when total Page Quantities > 1 so copies appear together on Sheet 1
+    const was1x1 = (prevCols === 1 && prevRows === 1 && State.cols === 1 && State.rows === 1);
+    if (was1x1 && totalCommitted > 1 && typeof window.resetAndCleanImposition === 'function') {
+      hasDirtyDraft = false;
+      window.resetAndCleanImposition();
+      updateTotalBadge();
+      if (withFlash) flashApplyConfirmation();
+      return;
+    }
 
     applyCustomCopiesChange();
     if (withFlash) flashApplyConfirmation();
@@ -16175,6 +16180,9 @@ setTimeout(() => {
     e.stopPropagation();
     const pages = Array.isArray(State.pdfPages) ? State.pdfPages : [];
     if (pages.length === 0) return;
+    if ((Number(State.cols) || 1) === 1 && (Number(State.rows) || 1) === 1 && pages.length > 1 && typeof window.resetAndCleanImposition === 'function') {
+      window.resetAndCleanImposition();
+    }
     const cap = Math.max(1, (Number(State.cols) || 1) * (Number(State.rows) || 1));
     const base = Math.floor(cap / pages.length);
     const rem = cap % pages.length;
