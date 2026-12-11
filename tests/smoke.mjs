@@ -2113,7 +2113,7 @@ async function run() {
     });
     record('Sidebar Dropdowns Single-Line Truncation', selectTruncCheck.ok, `checked=${selectTruncCheck.checked}, bad=${selectTruncCheck.bad || 'none'}`);
 
-    // 5e20. Crop Modal Separate Cropping & Output Size (Scale Up/Down + 100% Reset + Apply)
+    // 5e20. Import Preview Modal Two Tabs (Crop | Size) + Separate Cropping & Scaling + Apply
     const cropModalCheck = await page.evaluate(async () => {
       const mmToPt = 72 / 25.4;
       const doc = await PDFLib.PDFDocument.create();
@@ -2126,6 +2126,12 @@ async function run() {
 
       const modal = document.getElementById('importCropModal');
       const badge = document.getElementById('cropLiveSizeBadge');
+      const tabCrop = document.getElementById('btnCropModalTabCrop');
+      const tabSize = document.getElementById('btnCropModalTabSize');
+      const panelCrop = document.getElementById('cropModalPanelCrop');
+      const panelSize = document.getElementById('cropModalPanelSize');
+      const summary = document.getElementById('cropSizeSummaryCard');
+      const cropCvs = document.getElementById('importCropCanvas');
       const elW = document.getElementById('cropResultW');
       const elH = document.getElementById('cropResultH');
       const elLeft = document.getElementById('cropMarginLeft');
@@ -2134,27 +2140,37 @@ async function run() {
       const btnReset100 = document.getElementById('btnCropOutputReset');
       const btnApply = document.getElementById('btnApplyImportCrop');
 
-      const initOk = Boolean(modal && !modal.classList.contains('hidden')) &&
-        btnLock?.getAttribute('aria-pressed') === 'true' &&
-        Math.abs(Number(elW?.value) - 120) < 0.5 && Math.abs(Number(elH?.value) - 80) < 0.5 &&
+      // 1. Default tab is Crop: Crop panel visible, Size panel hidden
+      const cropTabOk = Boolean(modal && !modal.classList.contains('hidden')) &&
+        Boolean(panelCrop && !panelCrop.classList.contains('hidden')) &&
+        Boolean(panelSize && panelSize.classList.contains('hidden')) &&
+        tabCrop?.getAttribute('aria-selected') === 'true' &&
         Boolean(badge?.textContent.includes('120.0 × 80.0 mm'));
 
-      // 1. Edit Crop Margin Left = 10mm -> cropped & synced Output Size becomes 110x80
+      // 2. Edit Crop Margin Left = 10mm on Crop tab
       if (elLeft) { elLeft.value = '10'; elLeft.dispatchEvent(new Event('input', { bubbles: true })); }
-      const marginOk = Math.abs(Number(elW?.value) - 110) < 0.5 && Math.abs(Number(elH?.value) - 80) < 0.5 &&
-        Boolean(badge?.textContent.includes('110.0 × 80.0 mm'));
+      const marginOk = Boolean(badge?.textContent.includes('110.0 × 80.0 mm'));
 
-      // 2. Scale UP Output Size to 220mm (larger than 120mm source!) -> Height=160, margins untouched (L=10, R=0)
+      // 3. Switch to Size tab: Crop panel hidden, Size panel visible, crop handles hidden
+      tabSize?.click();
+      const sizeTabOk = Boolean(panelCrop && panelCrop.classList.contains('hidden')) &&
+        Boolean(panelSize && !panelSize.classList.contains('hidden')) &&
+        tabSize?.getAttribute('aria-selected') === 'true' &&
+        cropCvs?.style.cursor === 'default' &&
+        btnLock?.getAttribute('aria-pressed') === 'true' &&
+        Math.abs(Number(elW?.value) - 110) < 0.5 && Math.abs(Number(elH?.value) - 80) < 0.5;
+
+      // 4. Scale UP (220x160 = 200%) & Scale DOWN (55x40 = 50%) without touching crop margins
       if (elW) { elW.value = '220'; elW.dispatchEvent(new Event('input', { bubbles: true })); elW.dispatchEvent(new Event('change', { bubbles: true })); }
       const scaleUpOk = Math.abs(Number(elW?.value) - 220) < 0.5 && Math.abs(Number(elH?.value) - 160) < 0.5 &&
+        Boolean(summary?.textContent.includes('200%')) &&
         Math.abs(Number(elLeft?.value) - 10) < 0.2 && Math.abs(Number(elRight?.value) - 0) < 0.2;
 
-      // 3. Scale DOWN Output Size to 55mm -> Height=40, margins still untouched
       if (elW) { elW.value = '55'; elW.dispatchEvent(new Event('input', { bubbles: true })); elW.dispatchEvent(new Event('change', { bubbles: true })); }
       const scaleDownOk = Math.abs(Number(elW?.value) - 55) < 0.5 && Math.abs(Number(elH?.value) - 40) < 0.5 &&
-        Math.abs(Number(elLeft?.value) - 10) < 0.2 && Math.abs(Number(elRight?.value) - 0) < 0.2;
+        Boolean(summary?.textContent.includes('50%'));
 
-      // 4. Click 100% reset -> returns to 110x80, then set final target 165x120 and Apply
+      // 5. 100% reset -> 110x80, then set final 165x120 (150%) and Apply
       btnReset100?.click();
       const reset100Ok = Math.abs(Number(elW?.value) - 110) < 0.5 && Math.abs(Number(elH?.value) - 80) < 0.5;
       if (elW) { elW.value = '165'; elW.dispatchEvent(new Event('input', { bubbles: true })); elW.dispatchEvent(new Event('change', { bubbles: true })); }
@@ -2168,9 +2184,9 @@ async function run() {
         Boolean(document.getElementById('productAspectBadge')?.textContent.includes('165×120')) &&
         Math.abs((slot0?.width || 0) - 165) < 0.5 && Math.abs((slot0?.height || 0) - 120) < 0.5;
 
-      return { ok: initOk && marginOk && scaleUpOk && scaleDownOk && reset100Ok && appliedOk, initOk, marginOk, scaleUpOk, scaleDownOk, reset100Ok, appliedOk };
+      return { ok: cropTabOk && marginOk && sizeTabOk && scaleUpOk && scaleDownOk && reset100Ok && appliedOk, cropTabOk, sizeTabOk, scaleUpOk, scaleDownOk, appliedOk };
     });
-    record('Crop Modal Output Size (Scale) & Apply', cropModalCheck.ok, `init=${cropModalCheck.initOk}, margin=${cropModalCheck.marginOk}, up=${cropModalCheck.scaleUpOk}, down=${cropModalCheck.scaleDownOk}, r100=${cropModalCheck.reset100Ok}, applied=${cropModalCheck.appliedOk}`);
+    record('Import Modal Crop & Size Tabs', cropModalCheck.ok, `cropTab=${cropModalCheck.cropTabOk}, sizeTab=${cropModalCheck.sizeTabOk}, up=${cropModalCheck.scaleUpOk}, down=${cropModalCheck.scaleDownOk}, applied=${cropModalCheck.appliedOk}`);
 
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {

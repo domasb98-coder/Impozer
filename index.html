@@ -570,11 +570,39 @@
   const elAspectPreset = document.getElementById('cropAspectPreset');
   const btnLockAspect = document.getElementById('btnLockCropAspect');
   const btnOutputReset = document.getElementById('btnCropOutputReset');
+  const btnTabCrop = document.getElementById('btnCropModalTabCrop');
+  const btnTabSize = document.getElementById('btnCropModalTabSize');
+  const panelCrop = document.getElementById('cropModalPanelCrop');
+  const panelSize = document.getElementById('cropModalPanelSize');
+  const elSizeSummary = document.getElementById('cropSizeSummaryCard');
+  let activeModalTab = 'crop';
   let aspectLocked = false; // Crop handle aspect ratio (from Proportion/Ratio dropdown)
   let lockedRatio = 1;
   let outputAspectLocked = true; // Output Size aspect lock (ON by default)
   let outputCustom = false;
   let outW_mm = 148, outH_mm = 210, outRatio = 148 / 210;
+
+  function setCropModalTab(tabName) {
+    activeModalTab = (tabName === 'size') ? 'size' : 'crop';
+    const isCrop = (activeModalTab === 'crop');
+    if (panelCrop) panelCrop.classList.toggle('hidden', !isCrop);
+    if (panelSize) panelSize.classList.toggle('hidden', isCrop);
+    const activeCls = 'h-[24px] rounded-[4px] bg-[#2680eb] text-white font-semibold text-[11px] transition cursor-pointer';
+    const idleCls = 'h-[24px] rounded-[4px] bg-transparent hover:bg-white/[0.06] text-[#9ca3af] hover:text-[#e4e4e7] font-medium text-[11px] transition cursor-pointer';
+    if (btnTabCrop) {
+      btnTabCrop.className = isCrop ? activeCls : idleCls;
+      btnTabCrop.setAttribute('aria-selected', isCrop ? 'true' : 'false');
+    }
+    if (btnTabSize) {
+      btnTabSize.className = !isCrop ? activeCls : idleCls;
+      btnTabSize.setAttribute('aria-selected', !isCrop ? 'true' : 'false');
+    }
+    if (canvas) canvas.style.cursor = isCrop ? 'crosshair' : 'default';
+    dragMode = null;
+    drawCropOverlay();
+  }
+  btnTabCrop?.addEventListener('click', () => setCropModalTab('crop'));
+  btnTabSize?.addEventListener('click', () => setCropModalTab('size'));
 
   function updateLockBtnUI() {
     if (!btnLockAspect) return;
@@ -658,6 +686,10 @@
         ? `${rw.toFixed(1)}×${rh.toFixed(1)} → ${outW_mm.toFixed(1)}×${outH_mm.toFixed(1)} mm`
         : `${rw.toFixed(1)} × ${rh.toFixed(1)} mm`;
     }
+    if (elSizeSummary) {
+      const pct = Math.round((outW_mm / Math.max(0.1, rw)) * 100);
+      elSizeSummary.textContent = `${rw.toFixed(1)} × ${rh.toFixed(1)} mm → ${outW_mm.toFixed(1)} × ${outH_mm.toFixed(1)} mm (${pct}%)`;
+    }
     if (elTop && skipEl !== elTop) elTop.value = Math.round(cropM.top * 10) / 10;
     if (elRight && skipEl !== elRight) elRight.value = Math.round(cropM.right * 10) / 10;
     if (elBottom && skipEl !== elBottom) elBottom.value = Math.round(cropM.bottom * 10) / 10;
@@ -677,6 +709,27 @@
     const cw = canvas.width;
     const ch = canvas.height;
     ctx.clearRect(0, 0, cw, ch);
+
+    if (activeModalTab === 'size') {
+      // Cleanly cropped preview with NO blue crop handles while focusing on Output Size
+      const srcSx = previewBitmap.width / Math.max(0.1, baseW_mm);
+      const srcSy = previewBitmap.height / Math.max(0.1, baseH_mm);
+      const sX = Math.max(0, cropM.left * srcSx);
+      const sY = Math.max(0, cropM.top * srcSy);
+      const sW = Math.max(1, (baseW_mm - cropM.left - cropM.right) * srcSx);
+      const sH = Math.max(1, (baseH_mm - cropM.top - cropM.bottom) * srcSy);
+      const fitScale = Math.min((cw - 16) / sW, (ch - 16) / sH);
+      const dW = Math.max(4, sW * fitScale);
+      const dH = Math.max(4, sH * fitScale);
+      const dX = (cw - dW) / 2;
+      const dY = (ch - dH) / 2;
+      ctx.drawImage(previewBitmap, sX, sY, sW, sH, dX, dY, dW, dH);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(dX, dY, dW, dH);
+      return;
+    }
+
     ctx.drawImage(previewBitmap, 0, 0, cw, ch);
 
     const sx = cw / baseW_mm;
@@ -791,6 +844,7 @@
   }
 
   canvas.addEventListener('mousedown', (e) => {
+    if (activeModalTab !== 'crop') return;
     const rect = canvas.getBoundingClientRect();
     const px = (e.clientX - rect.left) * (canvas.width / rect.width);
     const py = (e.clientY - rect.top) * (canvas.height / rect.height);
@@ -1053,7 +1107,11 @@
 
   window.openImportCropModal = function(pageIdx = 0) {
     if (!State.pdfPages || State.pdfPages.length === 0) return;
+    const isEn = (State.lang === 'en');
+    if (btnTabCrop) btnTabCrop.textContent = isEn ? 'Crop' : 'Apkarpymas';
+    if (btnTabSize) btnTabSize.textContent = isEn ? 'Size' : 'Dydis';
     modal.classList.remove('hidden');
+    setCropModalTab('crop');
     loadPageForCrop(pageIdx);
   };
 })();
@@ -1829,11 +1887,18 @@
           <canvas id="importCropCanvas" class="shadow-2xl max-w-full max-h-full cursor-crosshair"></canvas>
         </div>
 
-        <!-- Right: Exact mm Controls & Quick Tools -->
+        <!-- Right: Two-Tab Panel (Crop | Size) + Pinned Apply Footer -->
         <div class="w-full md:w-[250px] bg-[#2b2d30] border-t md:border-t-0 md:border-l border-[#1e1e1e] p-3.5 flex flex-col justify-between gap-3 shrink-0 text-[11px]">
           <div class="space-y-3">
-            <div>
-              <div class="flex items-center justify-between mb-1.5">
+            <!-- Segmented Tab Switcher -->
+            <div class="grid grid-cols-2 gap-1 bg-[#1e1f22] p-0.5 rounded-[5px]" role="tablist">
+              <button id="btnCropModalTabCrop" type="button" role="tab" aria-selected="true" class="h-[24px] rounded-[4px] bg-[#2680eb] text-white font-semibold text-[11px] transition cursor-pointer">Crop</button>
+              <button id="btnCropModalTabSize" type="button" role="tab" aria-selected="false" class="h-[24px] rounded-[4px] bg-transparent hover:bg-white/[0.06] text-[#9ca3af] hover:text-[#e4e4e7] font-medium text-[11px] transition cursor-pointer">Size</button>
+            </div>
+
+            <!-- TAB 1: CROP ONLY -->
+            <div id="cropModalPanelCrop" class="space-y-3">
+              <div class="flex items-center justify-between">
                 <span class="text-[11px] font-semibold text-[#e4e4e7]">Proportion / Ratio</span>
                 <select id="cropAspectPreset" class="h-[22px] bg-[#1e1f22] rounded-[4px] px-1.5 text-[10px] text-[#e4e4e7] cursor-pointer">
                   <option value="free">Free</option>
@@ -1844,57 +1909,69 @@
                   <option value="0.7071">A-Series (1:1.414)</option>
                 </select>
               </div>
-              <div class="flex items-center justify-between mb-1.5">
-                <span class="text-[11px] font-semibold text-[#e4e4e7]">Output Size (Scale)</span>
-                <button id="btnCropOutputReset" type="button" class="h-[20px] px-1.5 bg-[#27272a] hover:bg-[#3f3f46] text-[#e4e4e7] border border-[#52525b] rounded-[4px] text-[10px] font-medium transition cursor-pointer" title="Reset Output Size to 100% of cropped dimensions">100%</button>
-              </div>
-              <div class="flex items-end gap-1.5">
-                <div class="unit-mm flex-1">
-                  <span class="pp-field-label">Width:</span>
-                  <input type="number" id="cropResultW" step="0.1" min="5" max="3000" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
-                </div>
-                <button id="btnLockCropAspect" type="button" class="h-[26px] w-[26px] shrink-0 flex items-center justify-center bg-[#2680eb] hover:bg-[#378ef0] text-white rounded-[4px] border border-transparent transition cursor-pointer" title="Lock Output Aspect Ratio" aria-pressed="true">🔒</button>
-                <div class="unit-mm flex-1">
-                  <span class="pp-field-label">Height:</span>
-                  <input type="number" id="cropResultH" step="0.1" min="5" max="3000" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
-                </div>
-              </div>
-            </div>
 
-            <div class="pt-2 border-t border-white/[0.06]">
-              <div class="text-[11px] font-semibold text-[#e4e4e7] mb-1.5">Crop Margins (mm)</div>
-              <div class="grid grid-cols-2 gap-2">
-                <div class="unit-mm">
-                  <span class="pp-field-label">Top:</span>
-                  <input type="number" id="cropMarginTop" step="0.1" min="0" value="0" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
+              <div class="pt-2 border-t border-white/[0.06]">
+                <div class="text-[11px] font-semibold text-[#e4e4e7] mb-1.5">Crop Margins (mm)</div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div class="unit-mm">
+                    <span class="pp-field-label">Top:</span>
+                    <input type="number" id="cropMarginTop" step="0.1" min="0" value="0" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
+                  </div>
+                  <div class="unit-mm">
+                    <span class="pp-field-label">Right:</span>
+                    <input type="number" id="cropMarginRight" step="0.1" min="0" value="0" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
+                  </div>
+                  <div class="unit-mm">
+                    <span class="pp-field-label">Bottom:</span>
+                    <input type="number" id="cropMarginBottom" step="0.1" min="0" value="0" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
+                  </div>
+                  <div class="unit-mm">
+                    <span class="pp-field-label">Left:</span>
+                    <input type="number" id="cropMarginLeft" step="0.1" min="0" value="0" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
+                  </div>
                 </div>
-                <div class="unit-mm">
-                  <span class="pp-field-label">Right:</span>
-                  <input type="number" id="cropMarginRight" step="0.1" min="0" value="0" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
-                </div>
-                <div class="unit-mm">
-                  <span class="pp-field-label">Bottom:</span>
-                  <input type="number" id="cropMarginBottom" step="0.1" min="0" value="0" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
-                </div>
-                <div class="unit-mm">
-                  <span class="pp-field-label">Left:</span>
-                  <input type="number" id="cropMarginLeft" step="0.1" min="0" value="0" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
-                </div>
+              </div>
+
+              <div class="pt-2 border-t border-white/[0.06] space-y-1.5">
+                <button id="btnAutoCropContent" type="button" class="w-full h-[28px] bg-[#4a4d52] hover:bg-[#5a5e65] text-white border border-[#6b7280] rounded-[4px] text-[11px] font-medium transition cursor-pointer">Auto-Crop Content</button>
+                <button id="btnResetImportCrop" type="button" class="w-full h-[26px] bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] rounded-[4px] text-[11px] font-medium transition cursor-pointer">Restore Original</button>
               </div>
             </div>
 
-            <div class="pt-2 border-t border-white/[0.06] space-y-1.5">
-              <button id="btnAutoCropContent" type="button" class="w-full h-[28px] bg-[#4a4d52] hover:bg-[#5a5e65] text-white border border-[#6b7280] rounded-[4px] text-[11px] font-medium transition cursor-pointer">Auto-Crop Content</button>
-              <button id="btnResetImportCrop" type="button" class="w-full h-[26px] bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] rounded-[4px] text-[11px] font-medium transition cursor-pointer">Restore Original</button>
-            </div>
+            <!-- TAB 2: OUTPUT SIZE / SCALE ONLY -->
+            <div id="cropModalPanelSize" class="hidden space-y-3">
+              <div>
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-[11px] font-semibold text-[#e4e4e7]">Output Size (Scale)</span>
+                  <button id="btnCropOutputReset" type="button" class="h-[20px] px-1.5 bg-[#27272a] hover:bg-[#3f3f46] text-[#e4e4e7] border border-[#52525b] rounded-[4px] text-[10px] font-medium transition cursor-pointer" title="Reset Output Size to 100% of cropped dimensions">100%</button>
+                </div>
+                <div class="flex items-end gap-1.5">
+                  <div class="unit-mm flex-1">
+                    <span class="pp-field-label">Width:</span>
+                    <input type="number" id="cropResultW" step="0.1" min="5" max="3000" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
+                  </div>
+                  <button id="btnLockCropAspect" type="button" class="h-[26px] w-[26px] shrink-0 flex items-center justify-center bg-[#2680eb] hover:bg-[#378ef0] text-white rounded-[4px] border border-transparent transition cursor-pointer" title="Lock Output Aspect Ratio" aria-pressed="true">🔒</button>
+                  <div class="unit-mm flex-1">
+                    <span class="pp-field-label">Height:</span>
+                    <input type="number" id="cropResultH" step="0.1" min="5" max="3000" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
+                  </div>
+                </div>
+              </div>
 
-            <label class="flex items-center gap-2 pt-1 cursor-pointer text-[#e4e4e7]">
+              <div class="p-2.5 rounded-[5px] bg-[#1e1f22] border border-white/[0.06] space-y-1">
+                <div class="text-[10px] uppercase tracking-wider text-[#9ca3af] font-semibold">Scale Preview</div>
+                <div id="cropSizeSummaryCard" class="text-[11px] font-mono text-[#e4e4e7]">148.0 × 210.0 mm → 148.0 × 210.0 mm (100%)</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-2 pt-2 border-t border-white/[0.06]">
+            <label class="flex items-center gap-2 cursor-pointer text-[#e4e4e7]">
               <input type="checkbox" id="chkCropApplyAll" checked class="rounded-[3px]">
               <span>Apply to all pages</span>
             </label>
+            <button id="btnApplyImportCrop" type="button" class="w-full h-[32px] bg-[#16a34a] hover:bg-[#15803d] text-white rounded-[4px] text-[12px] font-semibold transition cursor-pointer">Apply &amp; Impose (Enter)</button>
           </div>
-
-          <button id="btnApplyImportCrop" type="button" class="w-full h-[32px] bg-[#2680eb] hover:bg-[#378ef0] text-white rounded-[4px] text-[12px] font-semibold transition cursor-pointer">Apply &amp; Impose (Enter)</button>
         </div>
       </div>
     </div>
@@ -14732,11 +14809,39 @@ setTimeout(() => {
   const elAspectPreset = document.getElementById('cropAspectPreset');
   const btnLockAspect = document.getElementById('btnLockCropAspect');
   const btnOutputReset = document.getElementById('btnCropOutputReset');
+  const btnTabCrop = document.getElementById('btnCropModalTabCrop');
+  const btnTabSize = document.getElementById('btnCropModalTabSize');
+  const panelCrop = document.getElementById('cropModalPanelCrop');
+  const panelSize = document.getElementById('cropModalPanelSize');
+  const elSizeSummary = document.getElementById('cropSizeSummaryCard');
+  let activeModalTab = 'crop';
   let aspectLocked = false; // Crop handle aspect ratio (from Proportion/Ratio dropdown)
   let lockedRatio = 1;
   let outputAspectLocked = true; // Output Size aspect lock (ON by default)
   let outputCustom = false;
   let outW_mm = 148, outH_mm = 210, outRatio = 148 / 210;
+
+  function setCropModalTab(tabName) {
+    activeModalTab = (tabName === 'size') ? 'size' : 'crop';
+    const isCrop = (activeModalTab === 'crop');
+    if (panelCrop) panelCrop.classList.toggle('hidden', !isCrop);
+    if (panelSize) panelSize.classList.toggle('hidden', isCrop);
+    const activeCls = 'h-[24px] rounded-[4px] bg-[#2680eb] text-white font-semibold text-[11px] transition cursor-pointer';
+    const idleCls = 'h-[24px] rounded-[4px] bg-transparent hover:bg-white/[0.06] text-[#9ca3af] hover:text-[#e4e4e7] font-medium text-[11px] transition cursor-pointer';
+    if (btnTabCrop) {
+      btnTabCrop.className = isCrop ? activeCls : idleCls;
+      btnTabCrop.setAttribute('aria-selected', isCrop ? 'true' : 'false');
+    }
+    if (btnTabSize) {
+      btnTabSize.className = !isCrop ? activeCls : idleCls;
+      btnTabSize.setAttribute('aria-selected', !isCrop ? 'true' : 'false');
+    }
+    if (canvas) canvas.style.cursor = isCrop ? 'crosshair' : 'default';
+    dragMode = null;
+    drawCropOverlay();
+  }
+  btnTabCrop?.addEventListener('click', () => setCropModalTab('crop'));
+  btnTabSize?.addEventListener('click', () => setCropModalTab('size'));
 
   function updateLockBtnUI() {
     if (!btnLockAspect) return;
@@ -14820,6 +14925,10 @@ setTimeout(() => {
         ? `${rw.toFixed(1)}×${rh.toFixed(1)} → ${outW_mm.toFixed(1)}×${outH_mm.toFixed(1)} mm`
         : `${rw.toFixed(1)} × ${rh.toFixed(1)} mm`;
     }
+    if (elSizeSummary) {
+      const pct = Math.round((outW_mm / Math.max(0.1, rw)) * 100);
+      elSizeSummary.textContent = `${rw.toFixed(1)} × ${rh.toFixed(1)} mm → ${outW_mm.toFixed(1)} × ${outH_mm.toFixed(1)} mm (${pct}%)`;
+    }
     if (elTop && skipEl !== elTop) elTop.value = Math.round(cropM.top * 10) / 10;
     if (elRight && skipEl !== elRight) elRight.value = Math.round(cropM.right * 10) / 10;
     if (elBottom && skipEl !== elBottom) elBottom.value = Math.round(cropM.bottom * 10) / 10;
@@ -14839,6 +14948,27 @@ setTimeout(() => {
     const cw = canvas.width;
     const ch = canvas.height;
     ctx.clearRect(0, 0, cw, ch);
+
+    if (activeModalTab === 'size') {
+      // Cleanly cropped preview with NO blue crop handles while focusing on Output Size
+      const srcSx = previewBitmap.width / Math.max(0.1, baseW_mm);
+      const srcSy = previewBitmap.height / Math.max(0.1, baseH_mm);
+      const sX = Math.max(0, cropM.left * srcSx);
+      const sY = Math.max(0, cropM.top * srcSy);
+      const sW = Math.max(1, (baseW_mm - cropM.left - cropM.right) * srcSx);
+      const sH = Math.max(1, (baseH_mm - cropM.top - cropM.bottom) * srcSy);
+      const fitScale = Math.min((cw - 16) / sW, (ch - 16) / sH);
+      const dW = Math.max(4, sW * fitScale);
+      const dH = Math.max(4, sH * fitScale);
+      const dX = (cw - dW) / 2;
+      const dY = (ch - dH) / 2;
+      ctx.drawImage(previewBitmap, sX, sY, sW, sH, dX, dY, dW, dH);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(dX, dY, dW, dH);
+      return;
+    }
+
     ctx.drawImage(previewBitmap, 0, 0, cw, ch);
 
     const sx = cw / baseW_mm;
@@ -14953,6 +15083,7 @@ setTimeout(() => {
   }
 
   canvas.addEventListener('mousedown', (e) => {
+    if (activeModalTab !== 'crop') return;
     const rect = canvas.getBoundingClientRect();
     const px = (e.clientX - rect.left) * (canvas.width / rect.width);
     const py = (e.clientY - rect.top) * (canvas.height / rect.height);
@@ -15215,7 +15346,11 @@ setTimeout(() => {
 
   window.openImportCropModal = function(pageIdx = 0) {
     if (!State.pdfPages || State.pdfPages.length === 0) return;
+    const isEn = (State.lang === 'en');
+    if (btnTabCrop) btnTabCrop.textContent = isEn ? 'Crop' : 'Apkarpymas';
+    if (btnTabSize) btnTabSize.textContent = isEn ? 'Size' : 'Dydis';
     modal.classList.remove('hidden');
+    setCropModalTab('crop');
     loadPageForCrop(pageIdx);
   };
 })();
