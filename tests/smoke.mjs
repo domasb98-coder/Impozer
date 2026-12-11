@@ -1837,6 +1837,61 @@ async function run() {
     });
     record('Live Crop Marks Follow Moved/Deleted Items', liveCropFollowCheck.ok, `guillOff=${liveCropFollowCheck.offCount}, guillOn=${liveCropFollowCheck.onCount}, noGhost=${liveCropFollowCheck.noGhost}`);
 
+    // 5e15. Bilingual (EN / LT) Floating Hover Tooltips across Layout, Marks & Cut tabs
+    const tooltipCheck = await page.evaluate(async () => {
+      const tip = document.getElementById('impozerFloatingTooltip');
+      if (!tip) return { ok: false, reason: 'missing tooltip element' };
+      const wait = (ms) => new Promise(r => setTimeout(r, ms));
+      const prevLang = State.lang;
+
+      const testTargets = [
+        { tab: 'tabLayout', sel: '#btnAutoFitMax' },
+        { tab: 'tabMarks', sel: '#marksStyle' },
+        { tab: 'tabCut', sel: '#selectContourMode' }
+      ];
+
+      let allOk = true;
+      const samples = [];
+
+      for (const item of testTargets) {
+        document.getElementById(item.tab)?.click();
+        const el = document.querySelector(item.sel);
+        if (!el) { allOk = false; continue; }
+
+        // Test EN
+        State.lang = 'en';
+        el.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+        await wait(160);
+        const enText = tip.textContent.trim();
+        const enRect = tip.getBoundingClientRect();
+        const enInBounds = tip.style.display === 'block' && enText.length > 10 &&
+          enRect.left >= 0 && enRect.top >= 0 &&
+          enRect.right <= window.innerWidth + 1 && enRect.bottom <= window.innerHeight + 1;
+        el.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }));
+
+        // Test LT
+        State.lang = 'lt';
+        el.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+        await wait(160);
+        const ltText = tip.textContent.trim();
+        const ltRect = tip.getBoundingClientRect();
+        const ltInBounds = tip.style.display === 'block' && ltText.length > 10 &&
+          ltRect.left >= 0 && ltRect.top >= 0 &&
+          ltRect.right <= window.innerWidth + 1 && ltRect.bottom <= window.innerHeight + 1;
+        el.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }));
+
+        if (!enInBounds || !ltInBounds || enText === ltText) allOk = false;
+        samples.push(`${item.sel}:${enInBounds && ltInBounds && enText !== ltText}`);
+      }
+
+      const hiddenAfterOut = tip.style.display === 'none';
+      document.getElementById('tabLayout')?.click();
+      State.lang = prevLang;
+
+      return { ok: allOk && hiddenAfterOut, hiddenAfterOut, samples: samples.join(', ') };
+    });
+    record('Bilingual Hover Tooltips (EN/LT & Clamp)', tooltipCheck.ok, `hiddenAfterOut=${tooltipCheck.hiddenAfterOut} (${tooltipCheck.samples})`);
+
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
       const tc = document.getElementById('toastContainer');

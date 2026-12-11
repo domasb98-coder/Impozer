@@ -15158,6 +15158,372 @@ setTimeout(() => {
   };
 })();
 
+/* ==========================================================================
+   INSTANT BILINGUAL (EN / LT) FLOATING HOVER TOOLTIP SYSTEM
+   ========================================================================== */
+(function initFloatingTooltips() {
+  const TOOLTIP_MAP = {
+    // Top Bar & Canvas Tools
+    '#btnOpenPdf': {
+      en: 'Open a PDF, PNG, or JPEG file to impose onto the print sheet.',
+      lt: 'Atidaryti PDF, PNG arba JPEG failą impozicijai ant spaudos lanko.'
+    },
+    '#btnCepLoadAi': {
+      en: 'Import the active Adobe Illustrator document directly into Impozer Pro without altering your open .ai file.',
+      lt: 'Įkelti aktyvų Adobe Illustrator dokumentą tiesiai į Impozer Pro nekeičiant atidaryto .ai failo.'
+    },
+    '#btnSavePdf': {
+      en: 'Export print-ready PDF with exact TrimBox, bleed, marks, and optional CutContour spot layer.',
+      lt: 'Eksportuoti spaudai paruoštą PDF su tikslia užlaida, žymėmis ir pasirenkamu CutContour sluoksniu.'
+    },
+    '#btnOpenCropModal': {
+      en: 'Trim unwanted white margins or adjust the source CropBox before imposing.',
+      lt: 'Apkirpti nereikalingus baltus kraštus arba pakoreguoti šaltinio CropBox prieš impoziciją.'
+    },
+    '#btnResetAll': {
+      en: 'Clear the current sheet and reset layout settings to defaults.',
+      lt: 'Išvalyti dabartinį lanką ir atstatyti pradinius išdėstymo nustatymus.'
+    },
+    '#btnSideFront': {
+      en: 'Preview the Front side of the print sheet.',
+      lt: 'Peržiūrėti priekinę (Front) spaudos lanko pusę.'
+    },
+    '#btnSideBack': {
+      en: 'Preview the Back side in Duplex / Sheetwise mode (mirrored for front-to-back registration).',
+      lt: 'Peržiūrėti galinę (Back) pusę dvipusėje spaudoje (veidrodinis išdėstymas tiksliam sutapimui).'
+    },
+    '#btnRailFitView': {
+      en: 'Zoom and center the sheet to fit the workspace. Drag items freely; hold Space to pan; Arrow keys nudge.',
+      lt: 'Pritaikyti lanko vaizdą prie ekrano. Tempkite elementus laisvai; Space + tempimas slenka vaizdą.'
+    },
+    '#btnRailAutoFitMax': {
+      en: 'Automatically calculate the maximum number of items that fit on the sheet (tries 0° and 90°).',
+      lt: 'Automatiškai apskaičiuoja didžiausią telpantį gaminių kiekį lanke (tikrina 0° ir 90°).'
+    },
+    '#btnRailRotate90': {
+      en: 'Rotate all placed items by 90° clockwise.',
+      lt: 'Pasukti visus išdėstytus gaminius 90° pagal laikrodžio rodyklę.'
+    },
+    '#btnRailAutoBleed': {
+      en: 'Toggle Auto-Bleed to automatically extend artwork edges outward and prevent white slivers after cutting.',
+      lt: 'Įjungti/išjungti Auto-Bleed: automatiškai pratęsia vaizdo kraštus už pjūvio linijos.'
+    },
+    '#btnRailCutSheet': {
+      en: 'Toggle plotter CutContour generation and registration marks.',
+      lt: 'Įjungti/išjungti ploterio kirtimo kontūrą (CutContour) ir optinius taikinius.'
+    },
+    '#btnZoomResetPan': {
+      en: 'Reset view to 100% centered. Tip: drag items freely; hold Space + drag to pan; use Arrow keys to nudge.',
+      lt: 'Atstatyti vaizdą centre. Patarimas: tempkite elementus pelės klavišu; Space + tempimas slenka lanką.'
+    },
+
+    // Layout Tab
+    '#selectSheetPreset': {
+      en: 'Choose a standard press sheet format (SRA3, A3, B2, etc.) or enter custom dimensions.',
+      lt: 'Pasirinkite standartinį spaudos lanko formatą (SRA3, A3, B2 ir kt.) arba įveskite savą.'
+    },
+    '#inputSheetWidth': {
+      en: 'Print sheet width in millimeters.',
+      lt: 'Spaudos lanko plotis milimetrais.'
+    },
+    '#inputSheetHeight': {
+      en: 'Print sheet height in millimeters.',
+      lt: 'Spaudos lanko aukštis milimetrais.'
+    },
+    '#btnSwapSheetOrientation': {
+      en: 'Swap sheet width and height between Portrait and Landscape.',
+      lt: 'Sukeisti lanko plotį ir aukštį (vertikalus / horizontalus).'
+    },
+    '#btnFitSheetToFile': {
+      en: 'Resize the print sheet to match the loaded artwork plus margins and bleed.',
+      lt: 'Pritaikyti lanko dydį pagal įkeltą maketą su paraštėmis ir užlaida.'
+    },
+    '#impositionMode': {
+      en: 'Step & Repeat fills the sheet with 1 page; Repeat Set packs full sets of all pages on 1 sheet; Sequential flows pages 1, 2, 3 across sheets.',
+      lt: 'Step & Repeat užpildo lanką 1 puslapiu; Repeat Set talpina pilnus visų puslapių rinkinius 1 lanke; Sequential dėlioja iš eilės.'
+    },
+    '#selectPrintStyle': {
+      en: 'Single-sided (4+0) or Sheetwise Duplex (4+4 Front/Back). 1-page files repeat identically on both sides.',
+      lt: 'Vienpusė (4+0) arba dvipusė Sheetwise (4+4 Priekis/Nugara). 1 psl. failas dubliuojamas abiejose pusėse.'
+    },
+    '#btnAutoFitMax': {
+      en: 'Pack the maximum number of items (or complete sets) onto the sheet while respecting margins and OPOS safe zones.',
+      lt: 'Automatiškai sutalpina maksimalų gaminių (arba pilnų rinkinių) kiekį, išlaikant paraštes ir OPOS saugią zoną.'
+    },
+    '#btnRotatePage': {
+      en: 'Rotate artwork orientation by 90° across the sheet.',
+      lt: 'Pasukti maketo orientaciją 90° visame lanke.'
+    },
+    '#inputCols': {
+      en: 'Number of horizontal columns on the sheet.',
+      lt: 'Stulpelių skaičius spaudos lanke.'
+    },
+    '#inputRows': {
+      en: 'Number of vertical rows on the sheet.',
+      lt: 'Eilučių skaičius spaudos lanke.'
+    },
+    '#gutterX': {
+      en: 'Horizontal gap (mm) between adjacent items. Set to 2× Bleed for clean double-cut trimming.',
+      lt: 'Horizontalus tarpas (mm) tarp gaminių. Dvigubam pjūviui naudokite 2× užlaidos dydį.'
+    },
+    '#gutterY': {
+      en: 'Vertical gap (mm) between rows. Set to 2× Bleed for clean double-cut trimming.',
+      lt: 'Vertikalus tarpas (mm) tarp eilučių. Dvigubam pjūviui naudokite 2× užlaidos dydį.'
+    },
+    '#checkAutoCenter': {
+      en: 'Automatically center the imposed block horizontally and vertically on the sheet.',
+      lt: 'Automatiškai centruoti visą gaminių bloką spaudos lanko viduryje.'
+    },
+    '#inputMarginTop': {
+      en: 'Top / gripper margin (mm) reserved at the sheet edge.',
+      lt: 'Viršutinė / griebtuvo paraštė (mm) nuo lanko krašto.'
+    },
+    '#inputMarginSide': {
+      en: 'Left and right side margin (mm) reserved from sheet edges.',
+      lt: 'Kairė ir dešinė šoninės paraštės (mm) nuo lanko kraštų.'
+    },
+    '#inputBackOffsetX': {
+      en: 'Horizontal shift (mm) on the Back sheet to compensate press front-to-back registration drift.',
+      lt: 'Horizontalus nugaros poslinkis (mm) spaudos mašinos priekio ir nugaros nesutapimui kompensuoti.'
+    },
+    '#inputBackOffsetY': {
+      en: 'Vertical shift (mm) on the Back sheet to compensate press front-to-back registration drift.',
+      lt: 'Vertikalus nugaros poslinkis (mm) spaudos mašinos priekio ir nugaros nesutapimui kompensuoti.'
+    },
+    '#inputBleed': {
+      en: 'Extra artwork extension (mm) beyond the trim line so cutting tolerance never leaves white edges.',
+      lt: 'Papildoma užlaida (mm) už pjūvio linijos, kad pjaunant neliktų baltų kraštelių.'
+    },
+    '#checkAutoBleed': {
+      en: 'Automatically extends artwork edges outward (mirror or alpha contour EDT) when source PDF lacks bleed.',
+      lt: 'Automatiškai pratęsia maketo kraštus į išorę (veidrodžiu arba pagal kontūrą), kai PDF neturi užlaidos.'
+    },
+    '#checkBleedArtwork': {
+      en: 'Draw artwork bleed outside the trim box in preview and exported PDF.',
+      lt: 'Rodyti ir eksportuoti maketo užlaidą už apipjovimo ribos.'
+    },
+    '#checkClipBleed': {
+      en: 'Clip adjacent item bleeds at 50% of the gutter so neighboring artworks never overlap.',
+      lt: 'Apkirpti gretimų gaminių užlaidas per tarpo vidurį (50%), kad maketai nesidengtų.'
+    },
+
+    // Marks Tab
+    '#checkCropMarks': {
+      en: 'Draw trim / crop marks showing where to cut the finished items.',
+      lt: 'Rodyti apipjovimo žymes, žyminčias tikslias pjovimo linijas.'
+    },
+    '#chkIndividualMarks': {
+      en: 'Project outer perimeter guillotine cut ticks for straight edge-to-edge trimming; manually moved items keep live corner marks.',
+      lt: 'Išorinės giljotinos pjovimo žymės tiesiems pjūviams; rankiniu būdu perkelti elementai išlaiko kampines žymes.'
+    },
+    '#checkMinimalCrops': {
+      en: 'Draw minimal crop marks only at the outer corners of the entire imposed block.',
+      lt: 'Rodyti minimalias žymes tik išoriniuose viso bloko kampuose.'
+    },
+    '#checkCmykBars': {
+      en: 'Add a CMYK density & color control bar along the free sheet margin.',
+      lt: 'Pridėti CMYK spalvų kontrolės juostelę laisvoje lanko paraštėje.'
+    },
+    '#marksStyle': {
+      en: 'Visual style of trim marks: Corner L-shape, Single Line, Cross, Japanese double Tombo, T-Shape, Bullseye, or Dashed fold/perf.',
+      lt: 'Pjovimo žymių stilius: kampinis, tiesi linija, kryžiukas, japoniškas dvigubas, T-forma, taikinys arba punktyras.'
+    },
+    '#selectCropOffsetOrigin': {
+      en: 'Measure mark offset from the Trim line or outside the Bleed boundary so marks never touch artwork.',
+      lt: 'Skaičiuoti žymių atitraukimą nuo Trim linijos arba už Bleed ribos, kad žymės neliestų vaizdo.'
+    },
+    '#selectMarkInking': {
+      en: 'Registration prints marks on all CMYK plates (for offset alignment); Black (100% K) prints on black plate only.',
+      lt: 'Registracinė (CMYK) spausdina žymes ant visų spalvų; Juoda (100% K) — tik juodu kanalu.'
+    },
+    '#selectCropWeight': {
+      en: 'Stroke thickness (pt) of trim and registration marks.',
+      lt: 'Pjovimo ir registracijos žymių linijos storis (pt).'
+    },
+    '#inputCropLength': {
+      en: 'Length (mm) of each crop mark tick.',
+      lt: 'Kiekvienos pjovimo žymės ilgis (mm).'
+    },
+    '#inputCropOffset': {
+      en: 'Clearance gap (mm) between the trim/bleed edge and the start of the crop mark.',
+      lt: 'Atstumas (mm) nuo pjovimo arba užlaidos linijos iki žymės pradžios.'
+    },
+
+    // Cut Tab
+    '#checkCutContourEnabled': {
+      en: 'Enable vector plotter die-cut / kiss-cut contour generation and optical registration marks.',
+      lt: 'Įjungti vektorinio ploterio kirtimo kontūro (CutContour) ir optinių žymių generavimą.'
+    },
+    '#selectContourMode': {
+      en: 'Rectangle cuts the trim box; By Object Shape auto-traces transparent or white-box sticker contours.',
+      lt: 'Stačiakampis kerta pagal rėmelį; Pagal objekto formą automatiškai apvedžioja lipduko kontūrą.'
+    },
+    '#inputCutOffset': {
+      en: 'Expand (+mm) or inset (-mm) the cut contour relative to the artwork edge.',
+      lt: 'Išplėsti (+mm) arba sutraukti (-mm) kirtimo kontūrą nuo objekto krašto.'
+    },
+    '#checkLockCutToImage': {
+      en: 'Lock the traced cut contour to the artwork so scaling or moving keeps them aligned.',
+      lt: 'Prirakinti kirtimo kontūrą prie paveikslėlio, kad keičiant dydį kontūras išliktų tikslus.'
+    },
+    '#selectSpotColorName': {
+      en: 'Exact PDF Spot Color name (e.g. CutContour, Thru-cut) required by your RIP or cutting plotter.',
+      lt: 'Tikslus PDF Spot spalvos pavadinimas (pvz., CutContour, Thru-cut), kurį atpažįsta jūsų RIP/ploteris.'
+    },
+    '#checkPlotterMarks': {
+      en: 'Add optical registration marks at the 4 corners and automatically reserve a safe quiet zone around them.',
+      lt: 'Pridėti 4 kampų optinius ploterio taikinius ir automatiškai rezervuoti saugią zoną aplink juos.'
+    },
+    '#selectPlotterMarkStyle': {
+      en: 'Dots or clean solid black Squares for Summa OPOS optical sensors, or Corner L-Marks for Graphtec.',
+      lt: 'Taškai arba pilni juodi kvadratai Summa OPOS sensoriams, arba L-kampai Graphtec ploteriams.'
+    },
+    '#inputPlotterMarkSize': {
+      en: 'Diameter or side length (mm) of each optical plotter registration mark.',
+      lt: 'Optinės ploterio žymės skersmuo arba kraštinės ilgis (mm).'
+    },
+    '#inputPlotterMarkOffset': {
+      en: 'Distance (mm) from sheet edges to registration mark centers (includes automatic 4 mm optical quiet zone).',
+      lt: 'Atstumas (mm) nuo lanko kraštų iki taikinių centrų (su automatine 4 mm optine tylos zona).'
+    },
+    '#selectCutExportMode': {
+      en: 'Combined 1-Page PDF embeds Print + CutContour together; 2-Page outputs separate Print and Cut pages.',
+      lt: '1-Page Combined sujungia spaudą ir CutContour viename puslapyje; 2-Page sukuria atskirus spaudos ir kirtimo puslapius.'
+    }
+  };
+
+  // Attach data-tip-en / data-tip-lt to every target control (and parent <label> for checkboxes)
+  Object.keys(TOOLTIP_MAP).forEach((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return;
+    const tip = TOOLTIP_MAP[sel];
+    const target = (el.tagName === 'INPUT' && el.type === 'checkbox' && el.closest('label')) ? el.closest('label') : el;
+    target.setAttribute('data-tip-en', tip.en);
+    target.setAttribute('data-tip-lt', tip.lt);
+    if (target.hasAttribute('title')) target.removeAttribute('title');
+    if (el !== target && el.hasAttribute('title')) el.removeAttribute('title');
+  });
+
+  // Create single floating tooltip attached directly to document.body (never clipped by sidebar overflow)
+  const tipEl = document.createElement('div');
+  tipEl.id = 'impozerFloatingTooltip';
+  tipEl.setAttribute('role', 'tooltip');
+  tipEl.style.cssText = [
+    'position:fixed',
+    'left:0',
+    'top:0',
+    'z-index:99999',
+    'pointer-events:none',
+    'max-width:245px',
+    'padding:6px 9px',
+    'border-radius:6px',
+    'background:#18181b',
+    'color:#f4f4f5',
+    'border:1px solid rgba(255,255,255,0.14)',
+    'box-shadow:0 8px 24px rgba(0,0,0,0.48)',
+    'font-size:11px',
+    'line-height:1.4',
+    'font-weight:400',
+    'opacity:0',
+    'display:none',
+    'transition:opacity 100ms ease'
+  ].join(';');
+  document.body.appendChild(tipEl);
+
+  let showTimer = null;
+  let activeAnchor = null;
+
+  const hideTooltip = () => {
+    if (showTimer) { clearTimeout(showTimer); showTimer = null; }
+    activeAnchor = null;
+    tipEl.style.opacity = '0';
+    tipEl.style.display = 'none';
+    tipEl.textContent = '';
+  };
+
+  const positionAndShow = (anchor) => {
+    if (!anchor || !document.body.contains(anchor)) return;
+    const isEn = (typeof State !== 'undefined' && State.lang === 'en');
+    const txt = (isEn ? anchor.getAttribute('data-tip-en') : anchor.getAttribute('data-tip-lt'))
+      || anchor.getAttribute('data-tip-en')
+      || anchor.getAttribute('data-tip-lt')
+      || '';
+    if (!txt) { hideTooltip(); return; }
+
+    tipEl.textContent = txt;
+    tipEl.style.display = 'block';
+    tipEl.style.opacity = '0';
+
+    const rect = anchor.getBoundingClientRect();
+    const tipRect = tipEl.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+    const pad = 8;
+
+    let left, top;
+    const inRightSidebar = Boolean(anchor.closest('#tabPanelLayout, #tabPanelMarks, #tabPanelCut')) || rect.left > vw * 0.6;
+    if (inRightSidebar) {
+      // Place to the left of the right-hand inspector so it never clips
+      left = rect.left - tipRect.width - 10;
+      top = rect.top + (rect.height - tipRect.height) / 2;
+      if (left < pad) {
+        left = Math.max(pad, Math.min(vw - tipRect.width - pad, rect.left));
+        top = rect.top - tipRect.height - 8;
+      }
+    } else if (rect.top < 64) {
+      // Top bar: place cleanly below
+      left = rect.left + (rect.width - tipRect.width) / 2;
+      top = rect.bottom + 8;
+    } else {
+      // Default: place above target
+      left = rect.left + (rect.width - tipRect.width) / 2;
+      top = rect.top - tipRect.height - 8;
+      if (top < pad) top = rect.bottom + 8;
+    }
+
+    // Strict viewport clamping (works in browser & narrow CEP panel)
+    left = Math.max(pad, Math.min(vw - tipRect.width - pad, left));
+    top = Math.max(pad, Math.min(vh - tipRect.height - pad, top));
+
+    tipEl.style.left = `${Math.round(left)}px`;
+    tipEl.style.top = `${Math.round(top)}px`;
+    tipEl.style.opacity = '1';
+  };
+
+  const scheduleShow = (anchor) => {
+    if (anchor === activeAnchor && tipEl.style.display === 'block') return;
+    if (showTimer) { clearTimeout(showTimer); showTimer = null; }
+    activeAnchor = anchor;
+    showTimer = setTimeout(() => {
+      showTimer = null;
+      if (activeAnchor === anchor) positionAndShow(anchor);
+    }, 120);
+  };
+
+  document.addEventListener('pointerover', (e) => {
+    const anchor = e.target && e.target.closest ? e.target.closest('[data-tip-en],[data-tip-lt]') : null;
+    if (!anchor) return;
+    scheduleShow(anchor);
+  }, true);
+
+  document.addEventListener('pointerout', (e) => {
+    if (!activeAnchor) return;
+    const related = e.relatedTarget;
+    if (related && activeAnchor.contains(related)) return;
+    hideTooltip();
+  }, true);
+
+  document.addEventListener('focusin', (e) => {
+    const anchor = e.target && e.target.closest ? e.target.closest('[data-tip-en],[data-tip-lt]') : null;
+    if (anchor) scheduleShow(anchor);
+  }, true);
+
+  document.addEventListener('focusout', hideTooltip, true);
+  document.addEventListener('pointerdown', hideTooltip, true);
+  window.addEventListener('scroll', hideTooltip, true);
+  window.addEventListener('wheel', hideTooltip, { passive: true });
+})();
+
   </script>
 </body>
 </html>
