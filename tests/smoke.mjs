@@ -1677,6 +1677,82 @@ async function run() {
     });
     record('Small Text No Black Blobs (By Object Shape)', smallTextBlobCheck.ok, `transRatio=${smallTextBlobCheck.transRatio}x, whiteRatio=${smallTextBlobCheck.whiteRatio}x, pdfDark=${smallTextBlobCheck.pdfDarkPct}%`);
 
+    // 5e13. Manual Drag Hit-Testing (First, Middle, Last & Re-drag with Center + OPOS Safe Zone + Zoom/Pan)
+    const dragHitboxCheck = await page.evaluate(() => {
+      State.sheetPreset = 'SRA3'; State.sheetWidth = 320; State.sheetHeight = 450;
+      State.autoCenter = true;
+      if (State.margins) { State.margins.centerOnSheet = true; State.margins.top = 5; State.margins.bottom = 5; State.margins.left = 5; State.margins.right = 5; }
+      State.marginTop = 5; State.marginBottom = 5; State.marginSide = 5;
+      State.originalPageWidth = 80; State.originalPageHeight = 60;
+      State.sourcePageWidth = 80; State.sourcePageHeight = 60;
+      State.cols = 3; State.rows = 4; State.gutterX = 6; State.gutterY = 6;
+      State.mode = 'step_repeat'; State.impositionMode = 'step_repeat';
+      if (window.state) { state.mode = 'step_repeat'; state.impositionMode = 'step_repeat'; }
+      State.cutContourEnabled = true; State.plotterMarks = true;
+      State.plotterMarkSizeMm = 4; State.plotterMarkOffsetMm = 8;
+      State.viewCutSheet = false;
+      recalculateImposition();
+
+      // Apply non-zero zoom and pan
+      State.fitMode = 'manual';
+      State.zoom = 1.35;
+      State.panX = 35;
+      State.panY = -20;
+      if (window.state) { state.zoom = 1.35; state.panX = 35; state.panY = -20; }
+      renderImpositionCanvas();
+
+      const cvs = document.getElementById('impositionCanvas');
+      const rect = cvs.getBoundingClientRect();
+      const sheetToClient = (xMm, yMm) => {
+        const t = State.lastSheetTransform;
+        const cssX = (t.drawX + xMm * t.mmToPx) * (rect.width / t.cWidth);
+        const cssY = (t.drawY + yMm * t.mmToPx) * (rect.height / t.cHeight);
+        return { clientX: rect.left + cssX, clientY: rect.top + cssY };
+      };
+
+      const dragSlotByIndex = (slotIdx, dxPx, dyPx) => {
+        const hb = (window.renderedItemHitboxes || [])[slotIdx];
+        if (!hb) return { ok: false, movedMm: 0, panned: true };
+        const startX = hb.slot.x, startY = hb.slot.y;
+        const panBeforeX = State.panX, panBeforeY = State.panY;
+        const startClient = sheetToClient(hb.xMm + hb.wMm / 2, hb.yMm + hb.hMm / 2);
+
+        cvs.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: startClient.clientX, clientY: startClient.clientY }));
+        window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, cancelable: true, button: 0, clientX: startClient.clientX + dxPx, clientY: startClient.clientY + dyPx }));
+        window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, button: 0, clientX: startClient.clientX + dxPx, clientY: startClient.clientY + dyPx }));
+
+        const movedMm = Math.hypot(hb.slot.x - startX, hb.slot.y - startY);
+        const panned = (Math.abs(State.panX - panBeforeX) > 0.01 || Math.abs(State.panY - panBeforeY) > 0.01);
+        return { ok: movedMm > 4 && !panned, movedMm: +movedMm.toFixed(1), panned };
+      };
+
+      const total = (window.renderedItemHitboxes || []).length;
+      const firstIdx = 0;
+      const midIdx = Math.floor(total / 2);
+      const lastIdx = total - 1;
+
+      const rFirst = dragSlotByIndex(firstIdx, 18, 14);
+      const rMid = dragSlotByIndex(midIdx, -16, 15);
+      const rLast1 = dragSlotByIndex(lastIdx, -20, -16);
+      const rLast2 = dragSlotByIndex(lastIdx, -15, -14); // Re-drag already-moved last item from its NEW position
+
+      // Restore
+      State.cutContourEnabled = false;
+      State.panX = 0; State.panY = 0; State.fitMode = 'fit';
+      if (window.state) { state.panX = 0; state.panY = 0; }
+
+      return {
+        ok: total >= 9 && rFirst.ok && rMid.ok && rLast1.ok && rLast2.ok,
+        total,
+        first: rFirst.movedMm,
+        mid: rMid.movedMm,
+        last1: rLast1.movedMm,
+        last2: rLast2.movedMm,
+        anyPan: rFirst.panned || rMid.panned || rLast1.panned || rLast2.panned
+      };
+    });
+    record('Manual Drag Hit-Testing (First/Mid/Last/Re-drag)', dragHitboxCheck.ok, `items=${dragHitboxCheck.total}, movedMm=[${dragHitboxCheck.first},${dragHitboxCheck.mid},${dragHitboxCheck.last1},${dragHitboxCheck.last2}], panned=${dragHitboxCheck.anyPan}`);
+
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
       const tc = document.getElementById('toastContainer');

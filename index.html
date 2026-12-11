@@ -7569,6 +7569,8 @@ function renderImpositionCanvas() {
     mmToPx,
     cWidth,
     cHeight,
+    sheetCenterX,
+    sheetCenterY,
     viewRotation: Number(S.viewRotation) || 0
   };
   S.lastSheetTransform = sheetTransform;
@@ -7632,6 +7634,12 @@ function renderImpositionCanvas() {
     : (Array.isArray(stateRef.slots) ? stateRef.slots : []);
   const isManualModeActive = (State.mode === 'manual' || stateRef.impositionMode === 'manual');
 
+  // Rebuild single-source-of-truth rendered item hitboxes in exact draw order
+  const renderedHitboxes = [];
+  window.renderedItemHitboxes = renderedHitboxes;
+  State.renderedItemHitboxes = renderedHitboxes;
+  if (window.state) window.state.renderedItemHitboxes = renderedHitboxes;
+
   activeSlotsList.forEach((slot, idx) => {
     if (!slot || slot.deleted) return;
     const pageNum = slot.page != null ? slot.page : null;
@@ -7641,6 +7649,15 @@ function renderImpositionCanvas() {
     const slotY = Number(slot.y) || 0;
     const slotW = Math.max(1, Number(slot.width) || 50);
     const slotH = Math.max(1, Number(slot.height) || 50);
+    renderedHitboxes.push({
+      slotIndex: idx,
+      slotId: slot.id,
+      slot,
+      xMm: slotX,
+      yMm: slotY,
+      wMm: slotW,
+      hMm: slotH
+    });
     const slotRot = ((Number(slot.rotation) || 0) % 360 + 360) % 360;
     const globalRot = ((Number(stateRef.globalRot) || 0) % 360 + 360) % 360;
     const totalRot = (slotRot + globalRot) % 360;
@@ -8136,20 +8153,16 @@ function setupZoomAndPanHandlers() {
 
   const isPointOutsideSheet = (clientX, clientY) => {
     if (!vp) return false;
-    const rect = vp.getBoundingClientRect();
-    const dpr = (canvas && vp.clientWidth > 0) ? (canvas.width / vp.clientWidth) : 1;
-    const cW = canvas ? canvas.width : vp.clientWidth * dpr;
-    const cH = canvas ? canvas.height : vp.clientHeight * dpr;
-    const sheetW = Number(State.sheetWidth) || 320;
-    const sheetH = Number(State.sheetHeight) || 450;
-    const mmToPx = (Number(State.zoom) || 1) * dpr;
-    const drawW = sheetW * mmToPx;
-    const drawH = sheetH * mmToPx;
-    const drawX = (cW - drawW) / 2 + (Number(State.panX) || 0);
-    const drawY = (cH - drawH) / 2 + (Number(State.panY) || 0);
-    const px = (clientX - rect.left) * dpr;
-    const py = (clientY - rect.top) * dpr;
-    return px < drawX || px > drawX + drawW || py < drawY || py > drawY + drawH;
+    if (typeof window.clientToSheetMm === 'function') {
+      const pt = window.clientToSheetMm(clientX, clientY);
+      if (typeof window.hitTestRenderedItem === 'function' && window.hitTestRenderedItem(pt.xMm, pt.yMm)) {
+        return false;
+      }
+      const sheetW = Number(State.sheetWidth) || 320;
+      const sheetH = Number(State.sheetHeight) || 450;
+      return pt.xMm < 0 || pt.xMm > sheetW || pt.yMm < 0 || pt.yMm > sheetH;
+    }
+    return false;
   };
 
   resetViewportDragStateFn = () => {
@@ -8161,12 +8174,19 @@ function setupZoomAndPanHandlers() {
     }
   };
 
-  vp.addEventListener("mousedown", (e) => {
+  vp.addEventListener("pointerdown", (e) => {
     if (isFloatingUiTarget(e.target)) return;
     const stateRef = (typeof state !== 'undefined') ? state : State;
+    if (stateRef.isDraggingGroup) return;
+    const isMiddle = (e.button === 1);
+    const isSpaceDrag = (e.button === 0 && stateRef.isSpacePressed);
+    if (!isMiddle && !isSpaceDrag && e.button === 0 && typeof window.clientToSheetMm === 'function' && typeof window.hitTestRenderedItem === 'function') {
+      const pt = window.clientToSheetMm(e.clientX, e.clientY);
+      if (window.hitTestRenderedItem(pt.xMm, pt.yMm)) return;
+    }
     const isPanTrigger =
-      (e.button === 1) ||
-      (e.button === 0 && stateRef.isSpacePressed) ||
+      isMiddle ||
+      isSpaceDrag ||
       (e.button === 0 && isPointOutsideSheet(e.clientX, e.clientY));
     if (!isPanTrigger) return;
     e.preventDefault();
@@ -8180,7 +8200,7 @@ function setupZoomAndPanHandlers() {
     vp.classList.add("cursor-grabbing");
   });
 
-  window.addEventListener("mousemove", (e) => {
+  window.addEventListener("pointermove", (e) => {
     if (!isPanningViewport) return;
     if (Math.abs(e.clientX - panStartX) > 3 || Math.abs(e.clientY - panStartY) > 3) {
       panMoved = true;
@@ -8196,7 +8216,7 @@ function setupZoomAndPanHandlers() {
     renderImpositionCanvas();
   });
 
-  window.addEventListener("mouseup", () => {
+  window.addEventListener("pointerup", () => {
     if (isPanningViewport) {
       if (panMoved) {
         window.__suppressNextCanvasClick = true;
@@ -12472,15 +12492,11 @@ window.updateSlotCounter = function() {
 /* ==========================================================================
    3. BULLETPROOF COORDINATE TRANSLATION
    ========================================================================== */
-window.getSheetCoords = function(e) {
+window.clientToSheetMm = function(clientX, clientY) {
   const canvas = document.getElementById('impositionCanvas') || document.querySelector('canvas');
-  if (!canvas || !e) return { mmX: 0, mmY: 0 };
+  if (!canvas) return { xMm: 0, yMm: 0, mmX: 0, mmY: 0, x: 0, y: 0 };
 
-  const clientX = e.touches && e.touches[0] ? e.touches[0].clientX : e.clientX;
-  const clientY = e.touches && e.touches[0] ? e.touches[0].clientY : e.clientY;
   const rect = canvas.getBoundingClientRect();
-
-  // Mouse position in CSS pixels relative to canvas top-left
   let px = clientX - rect.left;
   let py = clientY - rect.top;
 
@@ -12488,10 +12504,11 @@ window.getSheetCoords = function(e) {
   const t = S.lastSheetTransform;
 
   if (t && t.mmToPx > 0) {
-    // Invert viewRotation around viewport center if rotated (90/180/270 deg)
+    if (rect.width > 0 && t.cWidth > 0) px *= (t.cWidth / rect.width);
+    if (rect.height > 0 && t.cHeight > 0) py *= (t.cHeight / rect.height);
     if (t.viewRotation) {
-      const cx = t.cWidth / 2;
-      const cy = t.cHeight / 2;
+      const cx = Number.isFinite(t.sheetCenterX) ? t.sheetCenterX : (t.cWidth / 2);
+      const cy = Number.isFinite(t.sheetCenterY) ? t.sheetCenterY : (t.cHeight / 2);
       const rad = (-t.viewRotation * Math.PI) / 180;
       const dx = px - cx;
       const dy = py - cy;
@@ -12499,14 +12516,9 @@ window.getSheetCoords = function(e) {
       py = cy + dx * Math.sin(rad) + dy * Math.cos(rad);
     }
 
-    const mmX = (px - t.drawX) / t.mmToPx;
-    const mmY = (py - t.drawY) / t.mmToPx;
-    return {
-      mmX,
-      mmY,
-      x: mmX,
-      y: mmY
-    };
+    const xMm = (px - t.drawX) / t.mmToPx;
+    const yMm = (py - t.drawY) / t.mmToPx;
+    return { xMm, yMm, mmX: xMm, mmY: yMm, x: xMm, y: yMm };
   }
 
   // Fallback if called before first render
@@ -12532,14 +12544,27 @@ window.getSheetCoords = function(e) {
   const drawY = (cHeight - drawH) / 2 + (Number(S.panY) || 0);
   const mmToPx = drawW / sheetW;
 
-  const mmX = (px - drawX) / mmToPx;
-  const mmY = (py - drawY) / mmToPx;
-  return {
-    mmX,
-    mmY,
-    x: mmX,
-    y: mmY
-  };
+  const xMm = (px - drawX) / mmToPx;
+  const yMm = (py - drawY) / mmToPx;
+  return { xMm, yMm, mmX: xMm, mmY: yMm, x: xMm, y: yMm };
+};
+
+window.hitTestRenderedItem = function(xMm, yMm) {
+  const boxes = window.renderedItemHitboxes || (window.State && window.State.renderedItemHitboxes) || [];
+  for (let i = boxes.length - 1; i >= 0; i--) {
+    const b = boxes[i];
+    if (b && xMm >= b.xMm && xMm <= b.xMm + b.wMm && yMm >= b.yMm && yMm <= b.yMm + b.hMm) {
+      return b;
+    }
+  }
+  return null;
+};
+
+window.getSheetCoords = function(e) {
+  if (!e) return { xMm: 0, yMm: 0, mmX: 0, mmY: 0, x: 0, y: 0 };
+  const clientX = e.touches && e.touches[0] ? e.touches[0].clientX : e.clientX;
+  const clientY = e.touches && e.touches[0] ? e.touches[0].clientY : e.clientY;
+  return window.clientToSheetMm(clientX, clientY);
 };
 window.screenToSheetCoords = window.getSheetCoords;
 window.getCanvasPoint = window.getSheetCoords;
@@ -13366,22 +13391,20 @@ state.isSelectingBox = false;
 state.selectionBox = null;
 state.isSpacePressed = false;
 
-const canvas = document.querySelector('canvas');
+const canvas = document.getElementById('impositionCanvas') || document.querySelector('canvas');
 if (canvas) {
-  canvas.onmousedown = function(e) {
+  canvas.onpointerdown = function(e) {
     if (e.button !== 0 || state.isSpacePressed) return;
 
     safeRun(() => {
-      const { mmX, mmY } = window.getSheetCoords(e);
+      const { xMm: mmX, yMm: mmY } = window.clientToSheetMm(e.clientX, e.clientY);
       const visibleSlots = typeof window.getActiveSheetSlots === 'function' ? window.getActiveSheetSlots() : (state.slots || []);
-      const clickedSlot = visibleSlots.find(s => 
-        s && !s.deleted &&
-        mmX >= s.x && mmX <= (s.x + s.width) &&
-        mmY >= s.y && mmY <= (s.y + s.height)
-      );
+      const hitBox = window.hitTestRenderedItem(mmX, mmY);
+      const clickedSlot = hitBox ? hitBox.slot : null;
 
       // MANUAL ASSIGN TO EMPTY CELL
       if ((state.impositionMode === 'manual' || State.mode === 'manual') && clickedSlot && (clickedSlot.page == null || clickedSlot.deleted)) {
+        e.stopPropagation();
         window.pushHistoryState('Priskirtas puslapis');
         clickedSlot.page = Number(state.activePage || 1);
         clickedSlot.pageNum = clickedSlot.page;
@@ -13395,6 +13418,7 @@ if (canvas) {
 
       // SELECT & INITIATE MULTI-SLOT DRAG
       if (clickedSlot && !clickedSlot.deleted && clickedSlot.page != null) {
+        e.stopPropagation();
         if (state.history.length === 0 && state.slots?.length > 0) {
           window.pushHistoryState('Pradinis lankas');
         }
@@ -13431,19 +13455,15 @@ if (canvas) {
         state.selectionBox = { startX: mmX, startY: mmY, curX: mmX, curY: mmY };
         if (typeof renderCanvas === 'function') renderCanvas();
       }
-    }, null, 'canvas.onmousedown');
+    }, null, 'canvas.onpointerdown');
   };
 
   canvas.ondblclick = function(e) {
     e.preventDefault();
     safeRun(() => {
-      const { mmX, mmY } = window.getSheetCoords(e);
-      const visibleSlots = typeof window.getActiveSheetSlots === 'function' ? window.getActiveSheetSlots() : (state.slots || []);
-      const clickedSlot = visibleSlots.find(s => 
-        s && !s.deleted && s.page != null &&
-        mmX >= s.x && mmX <= (s.x + s.width) &&
-        mmY >= s.y && mmY <= (s.y + s.height)
-      );
+      const { xMm: mmX, yMm: mmY } = window.clientToSheetMm(e.clientX, e.clientY);
+      const hitBox = window.hitTestRenderedItem(mmX, mmY);
+      const clickedSlot = (hitBox && hitBox.slot && !hitBox.slot.deleted && hitBox.slot.page != null) ? hitBox.slot : null;
 
       if (clickedSlot) {
         if (state.history.length === 0 && state.slots?.length > 0) {
@@ -13462,12 +13482,12 @@ if (canvas) {
   };
 }
 
-// Window mousemove / mouseup (Safe single registration)
-window.removeEventListener('mousemove', window._safeMouseMoveHandler);
+// Window pointermove / pointerup (Safe single registration)
+window.removeEventListener('pointermove', window._safeMouseMoveHandler);
 window._safeMouseMoveHandler = function(e) {
   if (state.isSelectingBox && state.selectionBox) {
     safeRun(() => {
-      const { mmX, mmY } = window.getSheetCoords(e);
+      const { xMm: mmX, yMm: mmY } = window.clientToSheetMm(e.clientX, e.clientY);
       state.selectionBox.curX = mmX;
       state.selectionBox.curY = mmY;
       const minX = Math.min(state.selectionBox.startX, state.selectionBox.curX);
@@ -13484,14 +13504,22 @@ window._safeMouseMoveHandler = function(e) {
         .map(s => s.id);
       state.selectedSlotId = state.selectedSlots[0] ?? null;
       if (typeof renderCanvas === 'function') renderCanvas();
-    }, null, 'window.mousemove.marquee');
+    }, null, 'window.pointermove.marquee');
     return;
   }
 
-  if (!state.isDraggingGroup || !state.dragInitialSlots || state.dragInitialSlots.length === 0) return;
+  if (!state.isDraggingGroup || !state.dragInitialSlots || state.dragInitialSlots.length === 0) {
+    // Update hover cursor directly from renderedItemHitboxes
+    const cvs = document.getElementById('impositionCanvas');
+    if (cvs && e.target === cvs && !state.isSpacePressed) {
+      const { xMm, yMm } = window.clientToSheetMm(e.clientX, e.clientY);
+      cvs.style.cursor = window.hitTestRenderedItem(xMm, yMm) ? 'grab' : 'default';
+    }
+    return;
+  }
 
   safeRun(() => {
-    const { mmX, mmY } = window.getSheetCoords(e);
+    const { xMm: mmX, yMm: mmY } = window.clientToSheetMm(e.clientX, e.clientY);
     const deltaX = mmX - state.dragStartMouse.x;
     const deltaY = mmY - state.dragStartMouse.y;
 
@@ -13502,17 +13530,20 @@ window._safeMouseMoveHandler = function(e) {
       if (!item.slot) return;
       item.slot.x = Math.max(0, Math.min(sheetW - item.slot.width, Math.round((item.startX + deltaX) * 10) / 10));
       item.slot.y = Math.max(0, Math.min(sheetH - item.slot.height, Math.round((item.startY + deltaY) * 10) / 10));
+      // Keep renderedItemHitboxes live during drag
+      const hb = (window.renderedItemHitboxes || []).find(b => b.slot === item.slot);
+      if (hb) { hb.xMm = item.slot.x; hb.yMm = item.slot.y; }
     });
 
     state.isManualLocked = true;
     State.isManualLocked = true;
 
     if (typeof renderCanvas === 'function') renderCanvas();
-  }, null, 'window.mousemove');
+  }, null, 'window.pointermove');
 };
-window.addEventListener('mousemove', window._safeMouseMoveHandler);
+window.addEventListener('pointermove', window._safeMouseMoveHandler);
 
-window.removeEventListener('mouseup', window._safeMouseUpHandler);
+window.removeEventListener('pointerup', window._safeMouseUpHandler);
 window._safeMouseUpHandler = function() {
   if (state.isSelectingBox) {
     state.isSelectingBox = false;
@@ -13525,13 +13556,13 @@ window._safeMouseUpHandler = function() {
       if (moved) window.pushHistoryState('Perkėlimas');
       state.isDraggingGroup = false;
       state.dragInitialSlots = [];
-      const cvs = document.querySelector('canvas');
+      const cvs = document.getElementById('impositionCanvas') || document.querySelector('canvas');
       if (cvs) cvs.style.cursor = 'default';
       if (typeof renderCanvas === 'function') renderCanvas();
-    }, null, 'window.mouseup');
+    }, null, 'window.pointerup');
   }
 };
-window.addEventListener('mouseup', window._safeMouseUpHandler);
+window.addEventListener('pointerup', window._safeMouseUpHandler);
 
 // Window keydown / keyup (Undo, Redo, Delete, Rotate, Space Pan, Arrow Sheet Nav)
 window.removeEventListener('keydown', window._safeKeyDownHandler);
