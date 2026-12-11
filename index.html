@@ -1152,17 +1152,30 @@
               <span>Impozicija</span>
               <svg class="pp-icon w-3.5 h-3.5 text-[#9ca3af]" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
             </label>
-            <div class="flex items-center gap-1 min-w-0">
-              <select id="impositionMode" name="impositionMode" data-alias="selectMode" class="flex-1 min-w-0 h-[22px] bg-[#1e1f22] rounded-[6px] px-2 text-[11px] text-[#e4e4e7] font-medium cursor-pointer">
-                <option value="step_repeat">Step & Repeat (1 page across sheet)</option>
-                <option value="sequential" selected>Sequential (1, 2, 3... across sheet)</option>
-                <option value="repeat_set">Repeat Set (All pages on 1 sheet)</option>
-                <option value="manual">Manual (Click Cell to assign page)</option>
-                <option value="booklet">Book Signatures (Saddle-Stitch)</option>
-                <option value="cutstack">Pjauk ir krauk (Cut & Stack)</option>
-                <option value="signatures">Knygos lankai (Signatures 16-up)</option>
-              </select>
-              <button id="btnOpenQtyPopover" type="button" class="h-[22px] px-1.5 shrink-0 bg-[#27272a] hover:bg-[#3f3f46] text-[#e4e4e7] border border-[#52525b] rounded-[4px] text-[10px] font-semibold transition cursor-pointer whitespace-nowrap">Kiekiai</button>
+            <select id="impositionMode" name="impositionMode" data-alias="selectMode" class="w-full h-[22px] bg-[#1e1f22] rounded-[6px] px-2 text-[11px] text-[#e4e4e7] font-medium cursor-pointer">
+              <option value="step_repeat">Step & Repeat (1 page across sheet)</option>
+              <option value="sequential" selected>Sequential (1, 2, 3... across sheet)</option>
+              <option value="repeat_set">Repeat Set (All pages on 1 sheet)</option>
+              <option value="manual">Manual (Click Cell to assign page)</option>
+              <option value="booklet">Book Signatures (Saddle-Stitch)</option>
+              <option value="cutstack">Pjauk ir krauk (Cut & Stack)</option>
+              <option value="signatures">Knygos lankai (Signatures 16-up)</option>
+            </select>
+
+            <!-- Inline Per-Page Copy Quantities (Gang-Run) -->
+            <div id="inlinePageQtySection" class="hidden pt-1.5 border-t border-white/[0.06] space-y-1 rounded-[5px] transition-colors">
+              <div class="flex items-center justify-between gap-1 min-w-0">
+                <div class="flex items-center gap-1 min-w-0">
+                  <span id="qtySectionTitle" class="text-[10px] font-semibold text-[#d4d4d8] truncate">Puslapių kiekiai</span>
+                  <span id="qtyTotalBadge" class="px-1 py-0.5 rounded bg-[#2680eb]/20 text-[#60a5fa] border border-[#2680eb]/30 font-mono text-[9px] font-semibold whitespace-nowrap">0 / 1</span>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button id="btnQtySplitEvenly" type="button" class="h-[20px] px-1.5 rounded-[4px] bg-[#d97706] hover:bg-[#b45309] text-white font-semibold text-[9.5px] leading-none transition cursor-pointer whitespace-nowrap">Po lygiai</button>
+                  <button id="btnQtyResetAll" type="button" class="h-[20px] px-1.5 rounded-[4px] bg-[#27272a] hover:bg-[#3f3f46] text-[#e4e4e7] border border-[#52525b] font-medium text-[9.5px] leading-none transition cursor-pointer whitespace-nowrap" title="Atstatyti (1×)">1×</button>
+                  <button id="btnQtyApply" type="button" class="h-[20px] px-1.5 rounded-[4px] bg-[#16a34a] hover:bg-[#15803d] text-white font-semibold text-[9.5px] leading-none transition cursor-pointer whitespace-nowrap">Užtvirtinti</button>
+                </div>
+              </div>
+              <div id="qtyPagesList" class="max-h-[78px] overflow-y-auto custom-scrollbar pr-0.5" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:4px;"></div>
             </div>
 
             <div id="nupCopiesContainer" class="hidden pt-1 flex items-center justify-between gap-2 text-[11px]">
@@ -5357,6 +5370,7 @@ function updateSheetNavigationUI() {
   if (State.mode === 'manual') {
     renderManualSlotsPanel();
   }
+  if (typeof window.syncInlineQtyUI === 'function') window.syncInlineQtyUI(false);
 }
 
 function updateSideButtonsUI() {
@@ -8929,6 +8943,7 @@ async function handlePdfUpload(fileOrFiles) {
   recalculateImposition();
   updateStatusBadge();
   if (typeof renderPageList === 'function') renderPageList();
+  if (typeof window.syncInlineQtyUI === 'function') window.syncInlineQtyUI(true);
   if (typeof window.updateSlotCounter === 'function') window.updateSlotCounter();
   if (typeof ensureVisibleSheetPagesRendered === 'function') ensureVisibleSheetPagesRendered();
   if (typeof window.pushHistoryState === 'function') window.pushHistoryState('Įkelti failai');
@@ -11769,7 +11784,7 @@ function setupEventListeners() {
     window.__globalSheetClickBound = true;
     document.addEventListener('click', (e) => {
       const btn = e.target.closest('button, a, span, svg');
-      if (!btn || btn.hasAttribute('download') || btn.closest('#qtyCopiesPopover, #importCropModal')) return;
+      if (!btn || btn.hasAttribute('download') || btn.closest('#inlinePageQtySection, #importCropModal')) return;
 
       const parent = btn.parentElement;
       if (!parent || parent === document.body || parent === document.documentElement) return;
@@ -14763,6 +14778,7 @@ window.performFullReset = function(e) {
 
   // 5. Update UI counters and redraw
   if (typeof window.updateSlotCounter === 'function') window.updateSlotCounter();
+  if (typeof window.syncInlineQtyUI === 'function') window.syncInlineQtyUI(true);
   if (typeof window.pushHistoryState === 'function') window.pushHistoryState('Švarus Reset');
   if (typeof renderCanvas === 'function') renderCanvas();
   else if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
@@ -14770,7 +14786,7 @@ window.performFullReset = function(e) {
 
 function bindResetButton() {
   document.querySelectorAll('button').forEach(btn => {
-    if (btn.closest('#qtyCopiesPopover, #importCropModal')) return;
+    if (btn.closest('#inlinePageQtySection, #importCropModal')) return;
     const txt = (btn.textContent || '').trim();
     if (txt === 'Reset' || txt.includes('Reset')) {
       btn.id = 'btnTopReset';
@@ -15564,9 +15580,13 @@ setTimeout(() => {
       en: 'Step & Repeat fills the sheet with 1 page; Repeat Set packs full sets of all pages on 1 sheet; Sequential flows pages 1, 2, 3 across sheets.',
       lt: 'Step & Repeat užpildo lanką 1 puslapiu; Repeat Set talpina pilnus visų puslapių rinkinius 1 lanke; Sequential dėlioja iš eilės.'
     },
-    '#btnOpenQtyPopover': {
-      en: 'Set exact per-page copy quantities for gang-run printing (e.g. 6× P.1 + 6× P.2 on one sheet) or split evenly.',
-      lt: 'Nustatykite tikslų kopijų kiekį kiekvienam puslapiui (pvz. 6× P.1 + 6× P.2 viename lanke) arba padalinkite po lygiai.'
+    '#btnQtySplitEvenly': {
+      en: 'Divide the current sheet slot capacity evenly across all loaded pages and apply immediately.',
+      lt: 'Automatiškai padalina lanko vietas po lygiai visiems įkeltiems puslapiams ir iškart pritaiko.'
+    },
+    '#btnQtyApply': {
+      en: 'Commit the entered per-page copy quantities to the sheet preview and PDF export (or press Enter).',
+      lt: 'Užtvirtina įvestus puslapių kiekius lanko peržiūroje ir PDF eksporte (arba spauskite Enter).'
     },
     '#selectPrintStyle': {
       en: 'Single-sided (4+0) or Sheetwise Duplex (4+4 Front/Back). 1-page files repeat identically on both sides.',
@@ -15888,64 +15908,61 @@ setTimeout(() => {
 })();
 
 /* ==========================================================================
-   PER-PAGE COPY QUANTITIES (GANG-RUN) FLOATING POPOVER
+   PER-PAGE COPY QUANTITIES (GANG-RUN) INLINE LAYOUT SECTION
    ========================================================================== */
-(function initPerPageQtyPopover() {
-  const triggerBtn = document.getElementById('btnOpenQtyPopover');
-  if (!triggerBtn) return;
+(function initInlinePageQuantities() {
+  const section = document.getElementById('inlinePageQtySection');
+  const listEl = document.getElementById('qtyPagesList');
+  const totalBadge = document.getElementById('qtyTotalBadge');
+  const titleEl = document.getElementById('qtySectionTitle');
+  const btnSplit = document.getElementById('btnQtySplitEvenly');
+  const btnReset = document.getElementById('btnQtyResetAll');
+  const btnApply = document.getElementById('btnQtyApply');
+  if (!section || !listEl) return;
 
-  const pop = document.createElement('div');
-  pop.id = 'qtyCopiesPopover';
-  pop.className = 'hidden';
-  pop.style.cssText = 'position:fixed;z-index:9999;width:280px;background:#2b2d30;border:1px solid rgba(255,255,255,0.14);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,0.55);padding:10px;color:#e4e4e7;font-size:11px;';
-  pop.innerHTML = `
-    <div class="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-white/[0.08]">
-      <span id="qtyPopoverTitle" class="font-semibold text-[12px] text-white">Puslapių kiekiai</span>
-      <div class="flex items-center gap-1.5">
-        <span id="qtyTotalBadge" class="px-1.5 py-0.5 rounded bg-[#2680eb]/20 text-[#60a5fa] border border-[#2680eb]/30 font-mono text-[10px] font-semibold">0 / 1</span>
-        <button id="btnCloseQtyPopover" type="button" class="text-[#9ca3af] hover:text-white px-1 cursor-pointer text-[13px] leading-none">&times;</button>
-      </div>
-    </div>
-    <div class="grid grid-cols-2 gap-1.5 mb-2">
-      <button id="btnQtySplitEvenly" type="button" class="h-[24px] px-2 rounded-[4px] bg-[#d97706] hover:bg-[#b45309] text-white font-semibold text-[10px] transition cursor-pointer">Po lygiai</button>
-      <button id="btnQtyResetAll" type="button" class="h-[24px] px-2 rounded-[4px] bg-[#27272a] hover:bg-[#3f3f46] text-[#e4e4e7] border border-[#52525b] font-medium text-[10px] transition cursor-pointer">Atstatyti (1×)</button>
-    </div>
-    <div id="qtyPagesList" class="space-y-1 max-h-[240px] overflow-y-auto custom-scrollbar pr-0.5"></div>
-  `;
-  document.body.appendChild(pop);
+  let lastSignature = '';
+  let hasDirtyDraft = false;
 
-  const listEl = pop.querySelector('#qtyPagesList');
-  const totalBadge = pop.querySelector('#qtyTotalBadge');
-  const titleEl = pop.querySelector('#qtyPopoverTitle');
-  const btnSplit = pop.querySelector('#btnQtySplitEvenly');
-  const btnReset = pop.querySelector('#btnQtyResetAll');
-  const btnClose = pop.querySelector('#btnCloseQtyPopover');
+  const readDraftTotals = () => {
+    const inputs = Array.from(listEl.querySelectorAll('.qty-page-input'));
+    if (inputs.length > 0) {
+      return inputs.reduce((sum, inp) => sum + Math.max(0, Math.min(999, Math.floor(Number(inp.value) || 0))), 0);
+    }
+    const pages = Array.isArray(State.pdfPages) ? State.pdfPages : [];
+    return pages.reduce((sum, p) => sum + Math.max(0, typeof p.copies === 'number' ? p.copies : 1), 0);
+  };
 
-  const syncTriggerUI = () => {
+  const syncSectionVisuals = () => {
     const isEn = (typeof State !== 'undefined' && State.lang === 'en');
     const custom = typeof window.hasCustomPageCopies === 'function' && window.hasCustomPageCopies();
-    triggerBtn.textContent = isEn ? 'Qty' : 'Kiekiai';
-    triggerBtn.className = custom
-      ? 'h-[22px] px-1.5 shrink-0 bg-[#2563eb] hover:bg-[#1d4ed8] text-white border border-[#3b82f6] rounded-[4px] text-[10px] font-semibold transition cursor-pointer whitespace-nowrap'
-      : 'h-[22px] px-1.5 shrink-0 bg-[#27272a] hover:bg-[#3f3f46] text-[#e4e4e7] border border-[#52525b] rounded-[4px] text-[10px] font-semibold transition cursor-pointer whitespace-nowrap';
     if (titleEl) titleEl.textContent = isEn ? 'Page Quantities' : 'Puslapių kiekiai';
     if (btnSplit) btnSplit.textContent = isEn ? 'Split Evenly' : 'Po lygiai';
-    if (btnReset) btnReset.textContent = isEn ? 'Reset (1×)' : 'Atstatyti (1×)';
+    if (btnReset) {
+      btnReset.textContent = '1×';
+      btnReset.title = isEn ? 'Reset all pages to 1×' : 'Atstatyti visus puslapius į 1×';
+    }
+    if (btnApply) {
+      btnApply.textContent = isEn ? 'Apply' : 'Užtvirtinti';
+      btnApply.className = hasDirtyDraft
+        ? 'h-[20px] px-1.5 rounded-[4px] bg-[#2563eb] hover:bg-[#1d4ed8] text-white font-semibold text-[9.5px] leading-none transition cursor-pointer whitespace-nowrap ring-1 ring-[#60a5fa]'
+        : 'h-[20px] px-1.5 rounded-[4px] bg-[#16a34a] hover:bg-[#15803d] text-white font-semibold text-[9.5px] leading-none transition cursor-pointer whitespace-nowrap';
+    }
+    section.style.background = custom ? 'rgba(37, 99, 235, 0.08)' : '';
+    section.style.padding = custom ? '5px' : '';
+    section.style.borderColor = custom ? 'rgba(59, 130, 246, 0.45)' : '';
   };
-  syncTriggerUI();
 
   const updateTotalBadge = () => {
-    const pages = Array.isArray(State.pdfPages) ? State.pdfPages : [];
-    const totalCopies = pages.reduce((sum, p) => sum + Math.max(0, typeof p.copies === 'number' ? p.copies : 1), 0);
+    const totalCopies = readDraftTotals();
     const cap = Math.max(1, (Number(State.cols) || 1) * (Number(State.rows) || 1));
     const sheets = Math.max(1, Math.ceil(totalCopies / cap));
-    const isEn = (State.lang === 'en');
+    const isEn = (typeof State !== 'undefined' && State.lang === 'en');
     if (totalBadge) {
       totalBadge.textContent = sheets > 1
-        ? (isEn ? `${totalCopies} items → ${sheets} sheets` : `${totalCopies} vnt. → ${sheets} lank.`)
-        : (isEn ? `${totalCopies} / ${cap} slots` : `${totalCopies} / ${cap} viet.`);
+        ? (isEn ? `${totalCopies} → ${sheets}sh` : `${totalCopies} → ${sheets}l`)
+        : `${totalCopies} / ${cap}`;
     }
-    syncTriggerUI();
+    syncSectionVisuals();
   };
 
   const applyCustomCopiesChange = () => {
@@ -15964,6 +15981,7 @@ setTimeout(() => {
         if (sel) sel.value = 'sequential';
       }
     }
+    hasDirtyDraft = false;
     updateTotalBadge();
     if (typeof recalculateImposition === 'function') recalculateImposition();
     if (typeof updateStatusBadge === 'function') updateStatusBadge();
@@ -15971,78 +15989,97 @@ setTimeout(() => {
     if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
   };
 
-  const renderQtyList = () => {
-    if (!listEl) return;
+  const commitDraftInputs = () => {
     const pages = Array.isArray(State.pdfPages) ? State.pdfPages : [];
-    const isEn = (State.lang === 'en');
-    listEl.innerHTML = '';
-    if (pages.length === 0) {
-      const empty = document.createElement('div');
-      empty.className = 'text-[#9ca3af] text-center py-3';
-      empty.textContent = isEn ? 'Load a PDF or image first.' : 'Pirmiausia įkelkite PDF arba paveikslėlį.';
-      listEl.appendChild(empty);
+    if (pages.length === 0) return;
+    const inputs = Array.from(listEl.querySelectorAll('.qty-page-input'));
+    inputs.forEach((inp) => {
+      const idx = Number(inp.getAttribute('data-page-idx'));
+      if (!Number.isInteger(idx) || !pages[idx]) return;
+      const val = Math.max(0, Math.min(999, Math.floor(Number(inp.value) || 0)));
+      inp.value = String(val);
+      pages[idx].copies = val;
+      pages[idx].qty = val;
+    });
+    applyCustomCopiesChange();
+  };
+
+  const renderQtyGrid = (forceRebuild = false) => {
+    const pages = Array.isArray(State.pdfPages) ? State.pdfPages : [];
+    // Show inline gang-run quantities section whenever 2+ source pages are loaded
+    if (pages.length < 2) {
+      section.classList.add('hidden');
+      listEl.innerHTML = '';
+      lastSignature = '';
+      hasDirtyDraft = false;
+      return;
+    }
+    section.classList.remove('hidden');
+
+    const sig = pages.map((p, i) => `${i}:${p.pageNumber || (i + 1)}:${p.fileId || ''}`).join('|');
+    if (!forceRebuild && sig === lastSignature && listEl.children.length === pages.length) {
+      if (!hasDirtyDraft) {
+        const inputs = listEl.querySelectorAll('.qty-page-input');
+        pages.forEach((p, idx) => {
+          const q = Math.max(0, typeof p.copies === 'number' ? p.copies : 1);
+          if (inputs[idx] && document.activeElement !== inputs[idx]) {
+            inputs[idx].value = String(q);
+          }
+        });
+      }
       updateTotalBadge();
       return;
     }
+
+    lastSignature = sig;
+    hasDirtyDraft = false;
+    listEl.innerHTML = '';
     pages.forEach((p, idx) => {
       const qty = Math.max(0, typeof p.copies === 'number' ? p.copies : 1);
-      const row = document.createElement('div');
-      row.className = 'flex items-center justify-between gap-2 px-2 py-1 rounded bg-[#1e1f22]';
-      const left = document.createElement('div');
-      left.className = 'min-w-0 flex-1';
+      const cell = document.createElement('div');
+      cell.className = 'flex items-center justify-between gap-1 px-1.5 py-0.5 rounded bg-[#1e1f22] border border-white/[0.06] min-w-0';
       const wTxt = Math.round(Number(p.widthMm ?? p.width) || 0);
       const hTxt = Math.round(Number(p.heightMm ?? p.height) || 0);
-      const nameHint = p.fileName ? ` · ${String(p.fileName).replace(/\.[^.]+$/, '').slice(0, 14)}` : '';
-      left.innerHTML = `<div class="font-semibold text-[#e4e4e7] truncate">P.${p.pageNumber || (idx + 1)}<span class="text-[#9ca3af] font-normal text-[10px]">${nameHint}</span></div><div class="text-[9px] font-mono text-[#71717a]">${wTxt}×${hTxt} mm</div>`;
+      const fileHint = p.fileName ? ` · ${String(p.fileName).replace(/\.[^.]+$/, '')}` : '';
+      cell.title = `P.${p.pageNumber || (idx + 1)} (${wTxt}×${hTxt} mm${fileHint})`;
+
+      const lbl = document.createElement('span');
+      lbl.className = 'text-[10px] font-semibold text-[#e4e4e7] shrink-0';
+      lbl.textContent = `P.${p.pageNumber || (idx + 1)}`;
+
       const inp = document.createElement('input');
       inp.type = 'number';
       inp.min = '0';
       inp.max = '999';
       inp.step = '1';
       inp.value = String(qty);
-      inp.className = 'qty-page-input w-14 h-[22px] px-1.5 bg-[#2b2d30] border border-[#52525b] rounded text-right font-mono text-[11px] text-white';
+      inp.className = 'qty-page-input w-10 h-[20px] px-1 bg-[#2b2d30] border border-[#52525b] rounded text-right font-mono text-[10px] text-white';
       inp.setAttribute('data-page-idx', String(idx));
       inp.addEventListener('input', () => {
-        const val = Math.max(0, Math.min(999, Math.floor(Number(inp.value) || 0)));
-        p.copies = val;
-        p.qty = val;
-        applyCustomCopiesChange();
+        hasDirtyDraft = true;
+        updateTotalBadge();
       });
-      row.appendChild(left);
-      row.appendChild(inp);
-      listEl.appendChild(row);
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commitDraftInputs();
+        }
+      });
+
+      cell.appendChild(lbl);
+      cell.appendChild(inp);
+      listEl.appendChild(cell);
     });
     updateTotalBadge();
   };
 
-  const openPopover = () => {
-    syncTriggerUI();
-    renderQtyList();
-    pop.classList.remove('hidden');
-    const r = triggerBtn.getBoundingClientRect();
-    const pr = pop.getBoundingClientRect();
-    const vw = window.innerWidth || 1280;
-    const vh = window.innerHeight || 800;
-    let left = r.left - pr.width - 8;
-    if (left < 8) left = Math.max(8, vw - pr.width - 8);
-    let top = Math.max(8, Math.min(vh - pr.height - 8, r.top));
-    pop.style.left = `${Math.round(left)}px`;
-    pop.style.top = `${Math.round(top)}px`;
-  };
-
-  const closePopover = () => pop.classList.add('hidden');
-
-  triggerBtn.addEventListener('click', (e) => {
+  btnApply?.addEventListener('click', (e) => {
     e.stopPropagation();
-    if (pop.classList.contains('hidden')) openPopover();
-    else closePopover();
-  });
-  btnClose?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    closePopover();
+    commitDraftInputs();
   });
 
-  btnSplit?.addEventListener('click', () => {
+  btnSplit?.addEventListener('click', (e) => {
+    e.stopPropagation();
     const pages = Array.isArray(State.pdfPages) ? State.pdfPages : [];
     if (pages.length === 0) return;
     const cap = Math.max(1, (Number(State.cols) || 1) * (Number(State.rows) || 1));
@@ -16053,28 +16090,25 @@ setTimeout(() => {
       p.copies = q;
       p.qty = q;
     });
-    renderQtyList();
+    renderQtyGrid(true);
     applyCustomCopiesChange();
   });
 
-  btnReset?.addEventListener('click', () => {
+  btnReset?.addEventListener('click', (e) => {
+    e.stopPropagation();
     const pages = Array.isArray(State.pdfPages) ? State.pdfPages : [];
     pages.forEach(p => { p.copies = 1; p.qty = 1; });
-    renderQtyList();
+    renderQtyGrid(true);
     applyCustomCopiesChange();
   });
 
-  document.addEventListener('pointerdown', (e) => {
-    if (pop.classList.contains('hidden')) return;
-    if (pop.contains(e.target) || triggerBtn.contains(e.target)) return;
-    closePopover();
-  });
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !pop.classList.contains('hidden')) closePopover();
-  });
-  document.getElementById('btnLangEn')?.addEventListener('click', () => setTimeout(syncTriggerUI, 0));
-  document.getElementById('btnLangLt')?.addEventListener('click', () => setTimeout(syncTriggerUI, 0));
-  window.syncQtyPopoverUI = () => { syncTriggerUI(); if (!pop.classList.contains('hidden')) renderQtyList(); };
+  document.getElementById('btnLangEn')?.addEventListener('click', () => setTimeout(updateTotalBadge, 0));
+  document.getElementById('btnLangLt')?.addEventListener('click', () => setTimeout(updateTotalBadge, 0));
+
+  window.syncInlineQtyUI = (force = false) => renderQtyGrid(force);
+  window.syncQtyPopoverUI = window.syncInlineQtyUI;
+  syncSectionVisuals();
+  renderQtyGrid(true);
 })();
 
   </script>

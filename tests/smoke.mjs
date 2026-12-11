@@ -2183,7 +2183,9 @@ async function run() {
     });
     record('Import Modal Unified Crop & Output Size', cropModalCheck.ok, `noTabs=${cropModalCheck.noTabsOk}, unified=${cropModalCheck.panelVisibleOk}, trimSym=${cropModalCheck.trimSymOk}, up=${cropModalCheck.scaleUpOk}, down=${cropModalCheck.scaleDownOk}, applied=${cropModalCheck.appliedOk}`);
 
-    // 5e21. Per-Page Copy Quantities (Qty Popover, Split Evenly, Custom Counts, Auto-Fit Preserve, PDF Export & Zero Overflow)
+    // 5e21. Inline Per-Page Copy Quantities (Layout Dock, Apply/Enter Commit, Split Evenly, Auto-Fit Preserve, PDF Export & 1080p Zero Overflow)
+    const prevVpQty = page.viewportSize();
+    await page.setViewportSize({ width: 1920, height: 1080 });
     const qtyCopiesCheck = await page.evaluate(async () => {
       const mmToPt = 72 / 25.4;
       const doc = await PDFLib.PDFDocument.create();
@@ -2196,6 +2198,7 @@ async function run() {
       await window.handleFileUpload([file]);
       const cropModal = document.getElementById('importCropModal');
       if (cropModal) cropModal.classList.add('hidden');
+      document.getElementById('tabLayout')?.click();
 
       State.sheetPreset = 'SRA3'; State.sheetWidth = 320; State.sheetHeight = 450;
       State.mode = 'sequential'; State.impositionMode = 'sequential';
@@ -2207,15 +2210,16 @@ async function run() {
       State.cutContourEnabled = false; State.plotterMarks = false;
       State.duplexEnabled = false; State.printStyle = 'simplex';
       recalculateImposition();
+      if (typeof window.syncInlineQtyUI === 'function') window.syncInlineQtyUI(false);
 
-      const btnOpen = document.getElementById('btnOpenQtyPopover');
-      const pop = document.getElementById('qtyCopiesPopover');
-      btnOpen?.click();
-      const openedOk = Boolean(pop && !pop.classList.contains('hidden'));
-      const inputs0 = Array.from(pop?.querySelectorAll('.qty-page-input') || []);
+      const noPopoverOk = !document.getElementById('qtyCopiesPopover') && !document.getElementById('btnOpenQtyPopover');
+      const section = document.getElementById('inlinePageQtySection');
+      const layoutTab = document.getElementById('tabPanelLayout');
+      const inlineVisibleOk = Boolean(section && !section.classList.contains('hidden') && layoutTab?.contains(section));
+      const inputs0 = Array.from(section?.querySelectorAll('.qty-page-input') || []);
       const listedOk = inputs0.length === 2;
 
-      // Split Evenly on 12 slots -> 6 of P.1 + 6 of P.2
+      // Split Evenly on 12 slots -> immediately applies 6 of P.1 + 6 of P.2
       document.getElementById('btnQtySplitEvenly')?.click();
       const splitSlots = (window.getActiveSheetSlots ? window.getActiveSheetSlots() : State.slots) || [];
       const splitPages = splitSlots.map(s => s.page);
@@ -2224,18 +2228,20 @@ async function run() {
       const badgeSplit = document.getElementById('qtyTotalBadge')?.textContent || '';
       const splitOk = splitSlots.length === 12 && splitP1 === 6 && splitP2 === 6 && badgeSplit.includes('12 / 12');
 
-      // Custom counts: 4 of P.1 + 8 of P.2
-      const inputs1 = Array.from(pop?.querySelectorAll('.qty-page-input') || []);
+      // Type custom counts (4 of P.1 + 8 of P.2) -> requires explicit Apply click
+      const inputs1 = Array.from(section?.querySelectorAll('.qty-page-input') || []);
       if (inputs1[0]) { inputs1[0].value = '4'; inputs1[0].dispatchEvent(new Event('input', { bubbles: true })); }
       if (inputs1[1]) { inputs1[1].value = '8'; inputs1[1].dispatchEvent(new Event('input', { bubbles: true })); }
+      const pendingBeforeApply = State.pdfPages[0]?.copies === 6 && State.pdfPages[1]?.copies === 6;
+      document.getElementById('btnQtyApply')?.click();
       const customSlots = (window.getActiveSheetSlots ? window.getActiveSheetSlots() : State.slots) || [];
       const customPages = customSlots.map(s => s.page);
       const expectedOrder = [1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2];
-      const customOk = customPages.length === 12 && expectedOrder.every((v, i) => customPages[i] === v);
+      const applyOk = pendingBeforeApply && customPages.length === 12 && expectedOrder.every((v, i) => customPages[i] === v);
 
-      // Verify Layout tab still has zero vertical overflow
-      const layoutTab = document.getElementById('tabPanelLayout');
-      const layoutNoOverflow = layoutTab ? (layoutTab.scrollHeight <= layoutTab.clientHeight + 1) : true;
+      // Verify Layout tab has zero vertical overflow on 1920x1080 with inline Page Quantities visible
+      const sc = document.getElementById('inspectorScrollContainer');
+      const layoutNoOverflow1080 = sc ? (sc.scrollHeight <= sc.clientHeight + 1) : true;
 
       // Verify exported PDF draws 4x P.1 + 8x P.2
       const embeddedMap = new WeakMap();
@@ -2267,21 +2273,31 @@ async function run() {
       const pdfP2 = drawnPageNums.filter(n => n === 2).length;
       const pdfOk = Boolean(capturedBlob) && drawnPageNums.length === 12 && pdfP1 === 4 && pdfP2 === 8;
 
-      // Verify Auto-Fit Max preserves custom copy counts
-      if (typeof window.resetAndCleanImposition === 'function') window.resetAndCleanImposition();
-      const autoFitPreservedOk = State.pdfPages[0]?.copies === 4 && State.pdfPages[1]?.copies === 8;
+      // Verify Enter key inside input also commits (5 of P.1 + 7 of P.2)
+      const inputs2 = Array.from(section?.querySelectorAll('.qty-page-input') || []);
+      if (inputs2[0]) { inputs2[0].value = '5'; inputs2[0].dispatchEvent(new Event('input', { bubbles: true })); }
+      if (inputs2[1]) {
+        inputs2[1].value = '7';
+        inputs2[1].dispatchEvent(new Event('input', { bubbles: true }));
+        inputs2[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      }
+      const enterOk = State.pdfPages[0]?.copies === 5 && State.pdfPages[1]?.copies === 7;
 
-      // Clean up: reset to 1x and close popover
+      // Verify Auto-Fit Max preserves committed custom copy counts
+      if (typeof window.resetAndCleanImposition === 'function') window.resetAndCleanImposition();
+      const autoFitPreservedOk = State.pdfPages[0]?.copies === 5 && State.pdfPages[1]?.copies === 7;
+
+      // Clean up: reset to 1x
       document.getElementById('btnQtyResetAll')?.click();
-      document.getElementById('btnCloseQtyPopover')?.click();
-      const resetOk = State.pdfPages[0]?.copies === 1 && State.pdfPages[1]?.copies === 1 && Boolean(pop?.classList.contains('hidden'));
+      const resetOk = State.pdfPages[0]?.copies === 1 && State.pdfPages[1]?.copies === 1;
 
       return {
-        ok: openedOk && listedOk && splitOk && customOk && layoutNoOverflow && pdfOk && autoFitPreservedOk && resetOk,
-        openedOk, listedOk, splitOk, customOk, layoutNoOverflow, pdfOk, pdfP1, pdfP2, autoFitPreservedOk, resetOk
+        ok: noPopoverOk && inlineVisibleOk && listedOk && splitOk && applyOk && enterOk && layoutNoOverflow1080 && pdfOk && autoFitPreservedOk && resetOk,
+        noPopoverOk, inlineVisibleOk, listedOk, splitOk, applyOk, enterOk, layoutNoOverflow1080, pdfOk, pdfP1, pdfP2, autoFitPreservedOk, resetOk
       };
     });
-    record('Per-Page Copy Quantities (Qty Popover)', qtyCopiesCheck.ok, `split=${qtyCopiesCheck.splitOk}, custom=${qtyCopiesCheck.customOk}, pdf=${qtyCopiesCheck.pdfP1}+${qtyCopiesCheck.pdfP2}, autoFitKeep=${qtyCopiesCheck.autoFitPreservedOk}, reset=${qtyCopiesCheck.resetOk}, overflowOk=${qtyCopiesCheck.layoutNoOverflow}`);
+    if (prevVpQty) await page.setViewportSize(prevVpQty);
+    record('Inline Per-Page Copy Quantities (Layout Dock)', qtyCopiesCheck.ok, `inline=${qtyCopiesCheck.inlineVisibleOk}, noPop=${qtyCopiesCheck.noPopoverOk}, split=${qtyCopiesCheck.splitOk}, apply=${qtyCopiesCheck.applyOk}, enter=${qtyCopiesCheck.enterOk}, pdf=${qtyCopiesCheck.pdfP1}+${qtyCopiesCheck.pdfP2}, autoFitKeep=${qtyCopiesCheck.autoFitPreservedOk}, overflow1080Ok=${qtyCopiesCheck.layoutNoOverflow1080}`);
 
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
