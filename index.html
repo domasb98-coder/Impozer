@@ -282,12 +282,12 @@
         <svg class="pp-icon w-2.5 h-2.5 text-[#999999]" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
       </button>
 
-      <button id="btnOpenCropModal" type="button" onclick="if (typeof window.openImportCropModal === 'function') window.openImportCropModal(0)" class="h-[24px] flex items-center gap-1 px-2 bg-[#262626] hover:bg-[#424242] text-[#e5e7eb] border border-[#474747] rounded-[2px] text-[11px] font-medium transition cursor-pointer whitespace-nowrap" title="Apkarpyti įkeltą failą (Import Preview & Crop)">
+      <button id="btnOpenCropModal" type="button" onclick="if (typeof window.openImportCropModal === 'function') window.openImportCropModal(0)" class="h-[24px] flex items-center gap-1 px-2 bg-[#27272a] hover:bg-[#3f3f46] text-[#f4f4f5] border border-[#52525b] rounded-[2px] text-[11px] font-medium transition cursor-pointer whitespace-nowrap" title="Apkarpyti įkeltą failą (Import Preview & Crop)">
         <svg class="pp-icon w-3 h-3" viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>
         <span>Crop</span>
       </button>
 
-      <button id="btnResetAll" type="button" class="h-[24px] flex items-center gap-1.5 px-2.5 bg-transparent hover:bg-[rgba(239,68,68,0.16)] text-[#f87171] border border-[rgba(248,113,113,0.35)] rounded-[2px] text-[11px] font-medium transition cursor-pointer whitespace-nowrap" title="Reset (Atstatyti visus nustatymus į pradinius)">
+      <button id="btnResetAll" type="button" class="h-[24px] flex items-center gap-1.5 px-2.5 bg-[#2b1518] hover:bg-[#dc2626] text-[#f87171] hover:text-white border border-[#ef4444]/60 hover:border-[#ef4444] rounded-[2px] text-[11px] font-semibold transition cursor-pointer whitespace-nowrap" title="Reset (Atstatyti visus nustatymus į pradinius)">
         <svg class="pp-icon w-3.5 h-3.5" viewBox="0 0 24 24"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
         <span>Reset</span>
       </button>
@@ -325,18 +325,18 @@
         <span class="layout-toggle-label" id="layoutToggleLabel">PC</span>
       </button>
 
-      <button id="btnCepLoadAi" type="button" class="hidden h-[24px] flex items-center gap-1.5 px-2.5 bg-[#d97706] hover:bg-[#f59e0b] text-white border border-[#f59e0b] rounded-[2px] text-[11px] font-semibold transition cursor-pointer whitespace-nowrap" title="Load active Adobe Illustrator document">
+      <button id="btnCepLoadAi" type="button" class="hidden h-[24px] flex items-center gap-1.5 px-2.5 bg-[#ea580c] hover:bg-[#c2410c] text-white border border-[#fb923c]/50 rounded-[2px] text-[11px] font-bold transition cursor-pointer whitespace-nowrap" title="Load active Adobe Illustrator document">
         <svg class="pp-icon w-3.5 h-3.5 text-white" viewBox="0 0 24 24"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M4 19h16"/></svg>
         <span>AI → Load</span>
       </button>
 
-      <button id="btnOpenPdf" class="h-[24px] flex items-center gap-1.5 px-2.5 bg-[#4a4d52] hover:bg-[#5a5e65] text-white border border-[#6b7280] rounded-[2px] text-[11px] font-semibold transition cursor-pointer whitespace-nowrap" title="Atidaryti PDF arba PNG/JPEG failą">
-        <svg class="pp-icon w-3.5 h-3.5 text-white" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      <button id="btnOpenPdf" class="h-[24px] flex items-center gap-1.5 px-2.5 bg-[#27272a] hover:bg-[#3f3f46] text-[#f4f4f5] border border-[#52525b] rounded-[2px] text-[11px] font-semibold transition cursor-pointer whitespace-nowrap" title="Atidaryti PDF arba PNG/JPEG failą">
+        <svg class="pp-icon w-3.5 h-3.5 text-[#e4e4e7]" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
         <span data-i18n="open">Atidaryti</span>
       </button>
 
-      <button id="btnSavePdf" class="h-[24px] flex items-center justify-center gap-1.5 px-3 bg-[#2680eb] hover:bg-[#378ef0] text-white border border-[#2680eb] rounded-[2px] text-[11px] font-semibold transition cursor-pointer whitespace-nowrap" title="Išsaugoti spaudos PDF">
-        <svg class="pp-icon w-3 h-3" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      <button id="btnSavePdf" class="h-[24px] flex items-center justify-center gap-1.5 px-3 bg-[#16a34a] hover:bg-[#15803d] text-white border border-[#16a34a] rounded-[2px] text-[11px] font-bold transition cursor-pointer whitespace-nowrap shadow-sm" title="Išsaugoti spaudos PDF">
+        <svg class="pp-icon w-3 h-3 text-white" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         <span data-i18n="export">Eksportuoti</span>
       </button>
 
@@ -1061,7 +1061,7 @@
               </div>
               <div class="grid grid-cols-2 gap-1.5">
                 <button type="button" id="btnSeedManualSlots" class="h-[28px] w-full px-2 bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] rounded-[6px] text-[11px] font-medium whitespace-nowrap transition cursor-pointer">Auto-užpildyti</button>
-                <button type="button" id="btnClearManualSlots" class="h-[28px] w-full px-2 bg-transparent hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] rounded-[6px] text-[11px] font-medium whitespace-nowrap transition cursor-pointer">Išvalyti</button>
+                <button type="button" id="btnClearManualSlots" class="h-[28px] w-full px-2 bg-[#2b1518] hover:bg-[#dc2626] text-[#f87171] hover:text-white border border-[#ef4444]/50 hover:border-[#ef4444] rounded-[6px] text-[11px] font-medium whitespace-nowrap transition cursor-pointer">Išvalyti</button>
               </div>
               <div id="manualSlotsGridContainer" class="grid grid-cols-2 gap-1 max-h-24 overflow-y-auto custom-scrollbar pr-0.5"></div>
             </div>
@@ -1172,8 +1172,8 @@
             </div>
 
             <div>
-              <button id="btnAutoFitMax" type="button" class="w-full h-[28px] px-2 rounded-[6px] bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] font-medium text-[11px] transition flex items-center justify-center gap-1.5 cursor-pointer">
-                <svg class="pp-icon w-3.5 h-3.5 text-[#9ca3af]" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+              <button id="btnAutoFitMax" type="button" class="w-full h-[30px] px-3 rounded-[6px] bg-[#d97706] hover:bg-[#b45309] text-white border border-[#f59e0b]/40 font-semibold text-[11px] shadow-sm transition flex items-center justify-center gap-1.5 cursor-pointer">
+                <svg class="pp-icon w-3.5 h-3.5 text-white" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
                 <span>Auto-Fit Max</span>
               </button>
               <button id="btnAutoFit" type="button" class="hidden px-2 py-1 text-[11px]"></button>
