@@ -2084,6 +2084,35 @@ async function run() {
     });
     record('Gutters = 2x Bleed Save & Restore', gutterToggleCheck.ok, `on=${gutterToggleCheck.onOk}, offRestore=${gutterToggleCheck.offOk}, manualDisengage=${gutterToggleCheck.manualDisengageOk}`);
 
+    // 5e19. Sidebar Dropdowns Single-Line Truncation (Zero Overflow on Long Preset Labels)
+    const selectTruncCheck = await page.evaluate(() => {
+      document.getElementById('tabLayout')?.click();
+      const presetSel = document.getElementById('selectPreset');
+      const prevVal = presetSel ? presetSel.value : '';
+      let addedOpt = null;
+      if (presetSel) {
+        addedOpt = document.createElement('option');
+        addedOpt.value = '__long_test__';
+        addedOpt.textContent = 'A5 Booklet SRA3 (Saddle Stitch — Very Long Preset Label)';
+        presetSel.appendChild(addedOpt);
+        presetSel.value = '__long_test__';
+      }
+      const selects = Array.from(document.querySelectorAll('#settingsArea select')).filter(s => s.offsetParent !== null);
+      const bad = [];
+      for (const s of selects) {
+        const cs = window.getComputedStyle(s);
+        const okCss = cs.whiteSpace === 'nowrap' && (cs.overflow === 'hidden' || cs.overflow === 'clip' || cs.overflowX === 'hidden' || cs.overflowX === 'clip') && cs.textOverflow === 'ellipsis';
+        const okHeight = s.scrollHeight <= s.clientHeight + 2 && s.getBoundingClientRect().height <= 30;
+        if (!okCss || !okHeight) bad.push(`${s.id}:ws=${cs.whiteSpace},sh=${s.scrollHeight}/${s.clientHeight}`);
+      }
+      if (presetSel && addedOpt) {
+        presetSel.removeChild(addedOpt);
+        presetSel.value = prevVal;
+      }
+      return { ok: selects.length >= 4 && bad.length === 0, checked: selects.length, bad: bad.join(';') };
+    });
+    record('Sidebar Dropdowns Single-Line Truncation', selectTruncCheck.ok, `checked=${selectTruncCheck.checked}, bad=${selectTruncCheck.bad || 'none'}`);
+
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
       const tc = document.getElementById('toastContainer');
