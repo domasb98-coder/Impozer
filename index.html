@@ -11143,6 +11143,10 @@ function setupEventListeners() {
   if (UI.inputGutterX) {
     UI.inputGutterX.addEventListener('input', (e) => {
       State.gutterX = Math.max(0, parseFloat(e.target.value) || 0);
+      if (State._gutters2xBleedActive) {
+        State._gutters2xBleedActive = false;
+        if (typeof window.syncGutters2xBleedBtnUI === 'function') window.syncGutters2xBleedBtnUI(false);
+      }
       recalculateImposition();
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
     });
@@ -11150,6 +11154,10 @@ function setupEventListeners() {
   if (UI.inputGutterY) {
     UI.inputGutterY.addEventListener('input', (e) => {
       State.gutterY = Math.max(0, parseFloat(e.target.value) || 0);
+      if (State._gutters2xBleedActive) {
+        State._gutters2xBleedActive = false;
+        if (typeof window.syncGutters2xBleedBtnUI === 'function') window.syncGutters2xBleedBtnUI(false);
+      }
       recalculateImposition();
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
     });
@@ -11405,33 +11413,52 @@ function setupEventListeners() {
   });
 
   const btnGutters2xBleed = UI.btnMatchGuttersToBleed || UI.btnGutters2xBleed || document.getElementById('btnMatchGuttersToBleed') || document.getElementById('btnGutters2xBleed');
+  window.syncGutters2xBleedBtnUI = function(isActive) {
+    if (!btnGutters2xBleed) return;
+    btnGutters2xBleed.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    btnGutters2xBleed.className = isActive
+      ? 'h-[24px] px-2 bg-[#2563eb] hover:bg-[#1d4ed8] text-white font-semibold rounded-[5px] text-[10px] transition flex items-center gap-1 cursor-pointer'
+      : 'h-[24px] px-2 bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] rounded-[5px] text-[10px] font-medium transition cursor-pointer flex items-center gap-1';
+  };
   if (btnGutters2xBleed) {
     btnGutters2xBleed.addEventListener('click', () => {
-      const state = (typeof State !== 'undefined') ? State : {};
-      const currentBleed = Number(state.bleed ?? state.bleedMm ?? 2);
-      const targetGutter = currentBleed * 2;
-      const isCurrentlyDoubleBleed = (Number(state.gutterX) === targetGutter && Number(state.gutterY) === targetGutter);
+      const st = (typeof State !== 'undefined') ? State : {};
+      const currentBleed = Number(st.bleed ?? st.bleedMm ?? 2);
+      const targetX = st.bleedAsymmetric
+        ? ((Number(st.bleedLeft) || 0) + (Number(st.bleedRight) || 0))
+        : (currentBleed * 2);
+      const targetY = st.bleedAsymmetric
+        ? ((Number(st.bleedTop) || 0) + (Number(st.bleedBottom) || 0))
+        : (currentBleed * 2);
 
       const inpX = document.getElementById('gutterX') || document.getElementById('inputGutterX') || UI.inputGutterX;
       const inpY = document.getElementById('gutterY') || document.getElementById('inputGutterY') || UI.inputGutterY;
 
-      if (isCurrentlyDoubleBleed) {
-        state.gutterX = 0;
-        state.gutterY = 0;
-        if (inpX) inpX.value = 0;
-        if (inpY) inpY.value = 0;
-        btnGutters2xBleed.className = 'h-[24px] px-2 bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] rounded-[5px] text-[10px] font-medium transition cursor-pointer flex items-center gap-1';
+      if (st._gutters2xBleedActive) {
+        const restoreX = (st._prevGutterX != null && Number.isFinite(st._prevGutterX)) ? st._prevGutterX : 2;
+        const restoreY = (st._prevGutterY != null && Number.isFinite(st._prevGutterY)) ? st._prevGutterY : 2;
+        st.gutterX = restoreX;
+        st.gutterY = restoreY;
+        if (window.state) { window.state.gutterX = restoreX; window.state.gutterY = restoreY; }
+        if (inpX) inpX.value = restoreX;
+        if (inpY) inpY.value = restoreY;
+        st._gutters2xBleedActive = false;
+        window.syncGutters2xBleedBtnUI(false);
         if (typeof showToast === 'function') {
-          showToast(state.lang === 'en' ? 'Gutters reset to 0 mm' : 'Tarpai nustatyti į 0 mm', 'info');
+          showToast(st.lang === 'en' ? `Gutters restored: ${restoreX}×${restoreY} mm` : `Tarpai atstatyti: ${restoreX}×${restoreY} mm`, 'info');
         }
       } else {
-        state.gutterX = targetGutter;
-        state.gutterY = targetGutter;
-        if (inpX) inpX.value = targetGutter;
-        if (inpY) inpY.value = targetGutter;
-        btnGutters2xBleed.className = 'h-[24px] px-2 bg-[#2f7cf6] hover:bg-[#3b82f6] text-white font-semibold rounded-[5px] text-[10px] transition flex items-center gap-1 cursor-pointer';
+        st._prevGutterX = Number(inpX?.value ?? st.gutterX ?? 2);
+        st._prevGutterY = Number(inpY?.value ?? st.gutterY ?? 2);
+        st.gutterX = targetX;
+        st.gutterY = targetY;
+        if (window.state) { window.state.gutterX = targetX; window.state.gutterY = targetY; }
+        if (inpX) inpX.value = targetX;
+        if (inpY) inpY.value = targetY;
+        st._gutters2xBleedActive = true;
+        window.syncGutters2xBleedBtnUI(true);
         if (typeof showToast === 'function') {
-          showToast(state.lang === 'en' ? `Gutters = ${targetGutter} mm (2×${currentBleed}mm)` : `Tarpai = ${targetGutter} mm (2×${currentBleed}mm)`, 'success');
+          showToast(st.lang === 'en' ? `Gutters = ${targetX}×${targetY} mm (2× bleed)` : `Tarpai = ${targetX}×${targetY} mm (2× užlaida)`, 'success');
         }
       }
 

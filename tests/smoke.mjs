@@ -2051,6 +2051,39 @@ async function run() {
     });
     record('Product Size Scaling & Auto-Fit Max', productSizeCheck.ok, `origCount=${productSizeCheck.origCount}, scaledCount=${productSizeCheck.scaledCount}, pdfDraws=${productSizeCheck.pdfDraws}, pdfScale=${productSizeCheck.pdfScale}, origRestored=${productSizeCheck.okOrig}`);
 
+    // 5e18. Gutters = 2x Bleed Toggle Save & Restore Previous Gutter X/Y
+    const gutterToggleCheck = await page.evaluate(() => {
+      const btn = document.getElementById('btnMatchGuttersToBleed');
+      const gx = document.getElementById('gutterX');
+      const gy = document.getElementById('gutterY');
+      if (!btn || !gx || !gy) return { ok: false };
+
+      State.bleedMm = 2; State.bleed = 2; State.bleedAsymmetric = false;
+      State._gutters2xBleedActive = false;
+      State.gutterX = 2; State.gutterY = 2;
+      gx.value = '2'; gy.value = '2';
+
+      // Toggle ON -> 4x4
+      btn.click();
+      const onOk = Number(State.gutterX) === 4 && Number(State.gutterY) === 4 &&
+        Number(gx.value) === 4 && Number(gy.value) === 4 && btn.getAttribute('aria-pressed') === 'true';
+
+      // Toggle OFF -> restores 2x2
+      btn.click();
+      const offOk = Number(State.gutterX) === 2 && Number(State.gutterY) === 2 &&
+        Number(gx.value) === 2 && Number(gy.value) === 2 && btn.getAttribute('aria-pressed') === 'false';
+
+      // Toggle ON then manual edit -> disengages without overwriting typed value
+      btn.click();
+      gx.value = '6'; gx.dispatchEvent(new Event('input', { bubbles: true }));
+      const manualDisengageOk = Number(State.gutterX) === 6 && btn.getAttribute('aria-pressed') === 'false';
+
+      // Restore
+      State.gutterX = 2; State.gutterY = 2; gx.value = '2'; gy.value = '2';
+      return { ok: onOk && offOk && manualDisengageOk, onOk, offOk, manualDisengageOk };
+    });
+    record('Gutters = 2x Bleed Save & Restore', gutterToggleCheck.ok, `on=${gutterToggleCheck.onOk}, offRestore=${gutterToggleCheck.offOk}, manualDisengage=${gutterToggleCheck.manualDisengageOk}`);
+
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
       const tc = document.getElementById('toastContainer');
