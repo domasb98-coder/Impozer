@@ -1314,14 +1314,10 @@
               </button>
             </div>
 
-            <div class="grid grid-cols-2 gap-1.5">
-              <button id="btnAutoFitMax" type="button" class="w-full h-[28px] px-2 rounded-[6px] bg-[#d97706] hover:bg-[#b45309] text-white border border-[#f59e0b]/40 font-semibold text-[11px] shadow-sm transition flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap">
-                <svg class="pp-icon w-3.5 h-3.5 text-white shrink-0" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+            <div>
+              <button id="btnAutoFitMax" type="button" class="w-full h-[28px] px-3 rounded-[6px] bg-[#d97706] hover:bg-[#b45309] text-white border border-[#f59e0b]/40 font-semibold text-[11px] shadow-sm transition flex items-center justify-center gap-1.5 cursor-pointer">
+                <svg class="pp-icon w-3.5 h-3.5 text-white" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
                 <span>Auto-Fit Max</span>
-              </button>
-              <button id="btnApplyLayout" type="button" class="w-full h-[28px] px-2 rounded-[6px] bg-[#2563eb] hover:bg-[#1d4ed8] text-white border border-[#3b82f6]/50 font-semibold text-[11px] shadow-sm transition flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap">
-                <svg class="pp-icon w-3.5 h-3.5 text-white shrink-0" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-                <span id="lblApplyLayout">Taikyti</span>
               </button>
               <button id="btnAutoFit" type="button" class="hidden px-2 py-1 text-[11px]"></button>
             </div>
@@ -4148,26 +4144,79 @@ window.getExpandedPagesList = function() {
   const rawW = Number(State.originalPageWidth || State.sourcePageWidth || State.pdfPages?.[0]?.widthMm || State.product?.width) || 148;
   const rawH = Number(State.originalPageHeight || State.sourcePageHeight || State.pdfPages?.[0]?.heightMm || State.product?.height) || 210;
   const expanded = [];
+  const isDuplexStyle = (State.printStyle === 'sheetwise' || State.printStyle === 'duplex' || State.printStyle === 'workandturn');
   if (Array.isArray(State.pdfPages) && State.pdfPages.length > 0) {
-    State.pdfPages.forEach((p, idx) => {
-      const qty = Math.max(0, typeof p.copies === 'number' ? p.copies : (typeof p.qty === 'number' ? p.qty : 1));
-      const pw = Number(p.widthMm ?? p.width) || rawW;
-      const ph = Number(p.heightMm ?? p.height) || rawH;
-      for (let i = 0; i < qty; i++) {
-        expanded.push({
-          pageNumber: p.pageNumber || (idx + 1),
-          fileId: p.fileId || null,
-          fileName: p.fileName || '',
-          sourcePageIdx: p.sourcePageIdx ?? idx,
-          width: pw,
-          height: ph,
-          widthMm: pw,
-          heightMm: ph,
-          rotation: Number(p.rotation) || 0,
-          orderIdx: expanded.length
-        });
+    if (isDuplexStyle && State.pdfPages.length >= 2) {
+      // Duplex Front/Back pairing: repeat interleaved [Front, Back] pairs so Front & Back always stay aligned
+      for (let idx = 0; idx < State.pdfPages.length; idx += 2) {
+        const fPage = State.pdfPages[idx];
+        const bPage = State.pdfPages[idx + 1] || null;
+        const qty = Math.max(0, typeof fPage.copies === 'number' ? fPage.copies : (typeof fPage.qty === 'number' ? fPage.qty : 1));
+        const fw = Number(fPage.widthMm ?? fPage.width) || rawW;
+        const fh = Number(fPage.heightMm ?? fPage.height) || rawH;
+        const bw = bPage ? (Number(bPage.widthMm ?? bPage.width) || fw) : fw;
+        const bh = bPage ? (Number(bPage.heightMm ?? bPage.height) || fh) : fh;
+        for (let k = 0; k < qty; k++) {
+          expanded.push({
+            pageNumber: fPage.pageNumber || (idx + 1),
+            fileId: fPage.fileId || null,
+            fileName: fPage.fileName || '',
+            sourcePageIdx: fPage.sourcePageIdx ?? idx,
+            width: fw,
+            height: fh,
+            widthMm: fw,
+            heightMm: fh,
+            rotation: Number(fPage.rotation) || 0,
+            orderIdx: expanded.length
+          });
+          if (bPage) {
+            expanded.push({
+              pageNumber: bPage.pageNumber || (idx + 2),
+              fileId: bPage.fileId || null,
+              fileName: bPage.fileName || '',
+              sourcePageIdx: bPage.sourcePageIdx ?? (idx + 1),
+              width: bw,
+              height: bh,
+              widthMm: bw,
+              heightMm: bh,
+              rotation: Number(bPage.rotation) || 0,
+              orderIdx: expanded.length
+            });
+          } else {
+            expanded.push({
+              pageNumber: null,
+              isBlank: true,
+              width: fw,
+              height: fh,
+              widthMm: fw,
+              heightMm: fh,
+              rotation: 0,
+              orderIdx: expanded.length
+            });
+          }
+        }
       }
-    });
+    } else {
+      State.pdfPages.forEach((p, idx) => {
+        const qty = Math.max(0, typeof p.copies === 'number' ? p.copies : (typeof p.qty === 'number' ? p.qty : 1));
+        const pw = Number(p.widthMm ?? p.width) || rawW;
+        const ph = Number(p.heightMm ?? p.height) || rawH;
+        for (let i = 0; i < qty; i++) {
+          expanded.push({
+            pageNumber: p.pageNumber || (idx + 1),
+            fileId: p.fileId || null,
+            fileName: p.fileName || '',
+            sourcePageIdx: p.sourcePageIdx ?? idx,
+            width: pw,
+            height: ph,
+            widthMm: pw,
+            heightMm: ph,
+            rotation: Number(p.rotation) || 0,
+            orderIdx: expanded.length
+          });
+        }
+      });
+    }
   } else {
     const totalDocPages = Math.max(1, Number(State.docPageCount) || 1);
     for (let i = 1; i <= totalDocPages; i++) {
@@ -5067,7 +5116,8 @@ function recalculateImposition() {
         }
       } else {
         // Non-duplicated Sequential / N-up / Cut & Stack across ALL required sheets
-        if (isSheetwise && expandedPages.length >= 2) {
+        const isSingleSourceDoc = Array.isArray(State.pdfPages) && State.pdfPages.length === 1;
+        if (isSheetwise && expandedPages.length >= 2 && !isSingleSourceDoc) {
           const frontPages = expandedPages.filter((_, i) => i % 2 === 0);
           const backPages = expandedPages.filter((_, i) => i % 2 === 1);
           const totSheets = Math.max(1, Math.ceil(frontPages.length / slotsPerSheet));
@@ -5078,7 +5128,8 @@ function recalculateImposition() {
               const idx = s * slotsPerSheet + pos;
               if (idx < frontPages.length) {
                 fCells[pos] = frontPages[idx];
-                bCells[pos] = backPages[idx] || null;
+                const bItem = backPages[idx] || null;
+                bCells[pos] = (bItem && bItem.pageNumber != null) ? bItem : null;
               }
             }
             const fSlots = buildGridSlotsForSheet(s, 'front', fCells);
@@ -5099,7 +5150,7 @@ function recalculateImposition() {
             }
             const fSlots = buildGridSlotsForSheet(s, 'front', fCells);
             fSlots.forEach(sl => nextSlots.push(sl));
-            if (isSheetwise && expandedPages.length === 1) {
+            if (isSheetwise && (expandedPages.length === 1 || isSingleSourceDoc) && expandedPages.length > 0) {
               const bSlots = createMirroredBackSlots(fSlots, () => expandedPages[0]);
               bSlots.forEach(sl => nextSlots.push(sl));
             }
@@ -11267,6 +11318,7 @@ function setupEventListeners() {
         State.currentSide = 'front';
       }
       updateSideButtonsUI();
+      if (typeof window.syncInlineQtyUI === 'function') window.syncInlineQtyUI(true);
       recalculateImposition();
       if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
     });
@@ -15593,12 +15645,8 @@ setTimeout(() => {
       lt: 'Step & Repeat užpildo lanką 1 puslapiu; Repeat Set talpina pilnus visų puslapių rinkinius 1 lanke; Sequential dėlioja iš eilės.'
     },
     '#btnQtySplitEvenly': {
-      en: 'Divide the current sheet slot capacity evenly across all loaded pages and apply immediately.',
-      lt: 'Automatiškai padalina lanko vietas po lygiai visiems įkeltiems puslapiams ir iškart pritaiko.'
-    },
-    '#btnApplyLayout': {
-      en: 'Apply all current Layout settings (Grid, Gutters, Margins, Product Size & Page Quantities) to Preview and PDF export.',
-      lt: 'Pritaiko visus Išdėstymo nustatymus (Tinklelį, Tarpus, Paraštes, Dydį ir Puslapių kiekius) peržiūrai ir PDF eksportui.'
+      en: 'Divide the current sheet slot capacity evenly across all loaded pages (or Front/Back pairs in Duplex mode).',
+      lt: 'Automatiškai padalina lanko vietas po lygiai visiems puslapiams (arba Priekis/Nugara poroms dvipusėje spaudoje).'
     },
     '#selectPrintStyle': {
       en: 'Single-sided (4+0) or Sheetwise Duplex (4+4 Front/Back). 1-page files repeat identically on both sides.',
@@ -15920,7 +15968,7 @@ setTimeout(() => {
 })();
 
 /* ==========================================================================
-   PER-PAGE COPY QUANTITIES (GANG-RUN) & UNIFIED LAYOUT APPLY CONTROLLER
+   PER-PAGE / DUPLEX-PAIR COPY QUANTITIES (LIVE INLINE LAYOUT SECTION)
    ========================================================================== */
 (function initInlinePageQuantities() {
   const section = document.getElementById('inlinePageQtySection');
@@ -15929,20 +15977,25 @@ setTimeout(() => {
   const titleEl = document.getElementById('qtySectionTitle');
   const btnSplit = document.getElementById('btnQtySplitEvenly');
   const btnReset = document.getElementById('btnQtyResetAll');
-  const btnApplyLayout = document.getElementById('btnApplyLayout');
-  const lblApplyLayout = document.getElementById('lblApplyLayout');
   if (!section || !listEl) return;
 
   let lastSignature = '';
-  let hasDirtyDraft = false;
-  let applyFlashTimer = null;
 
-  const readDraftTotals = () => {
-    const inputs = Array.from(listEl.querySelectorAll('.qty-page-input'));
-    if (inputs.length > 0) {
-      return inputs.reduce((sum, inp) => sum + Math.max(0, Math.min(999, Math.floor(Number(inp.value) || 0))), 0);
-    }
+  const isDuplexPairMode = () => {
     const pages = Array.isArray(State.pdfPages) ? State.pdfPages : [];
+    const duplex = (State.printStyle === 'sheetwise' || State.printStyle === 'duplex' || State.printStyle === 'workandturn');
+    return duplex && pages.length >= 2;
+  };
+
+  const getUnitsTotal = () => {
+    const pages = Array.isArray(State.pdfPages) ? State.pdfPages : [];
+    if (isDuplexPairMode()) {
+      let sum = 0;
+      for (let i = 0; i < pages.length; i += 2) {
+        sum += Math.max(0, typeof pages[i].copies === 'number' ? pages[i].copies : 1);
+      }
+      return sum;
+    }
     return pages.reduce((sum, p) => sum + Math.max(0, typeof p.copies === 'number' ? p.copies : 1), 0);
   };
 
@@ -15955,16 +16008,13 @@ setTimeout(() => {
       btnReset.textContent = '1×';
       btnReset.title = isEn ? 'Reset all pages to 1×' : 'Atstatyti visus puslapius į 1×';
     }
-    if (lblApplyLayout && !applyFlashTimer) {
-      lblApplyLayout.textContent = isEn ? 'Apply' : 'Taikyti';
-    }
     section.style.background = custom ? 'rgba(37, 99, 235, 0.08)' : '';
     section.style.padding = custom ? '4px 5px' : '';
     section.style.borderColor = custom ? 'rgba(59, 130, 246, 0.45)' : '';
   };
 
   const updateTotalBadge = () => {
-    const totalCopies = readDraftTotals();
+    const totalCopies = getUnitsTotal();
     const cap = Math.max(1, (Number(State.cols) || 1) * (Number(State.rows) || 1));
     const sheets = Math.max(1, Math.ceil(totalCopies / cap));
     const isEn = (typeof State !== 'undefined' && State.lang === 'en');
@@ -15976,22 +16026,7 @@ setTimeout(() => {
     syncSectionVisuals();
   };
 
-  const flashApplyConfirmation = () => {
-    if (!btnApplyLayout || !lblApplyLayout) return;
-    const isEn = (typeof State !== 'undefined' && State.lang === 'en');
-    if (applyFlashTimer) clearTimeout(applyFlashTimer);
-    lblApplyLayout.textContent = isEn ? 'Applied ✓' : 'Pritaikyta ✓';
-    btnApplyLayout.classList.remove('bg-[#2563eb]', 'hover:bg-[#1d4ed8]');
-    btnApplyLayout.classList.add('bg-[#16a34a]', 'hover:bg-[#15803d]');
-    applyFlashTimer = setTimeout(() => {
-      applyFlashTimer = null;
-      lblApplyLayout.textContent = (State.lang === 'en') ? 'Apply' : 'Taikyti';
-      btnApplyLayout.classList.remove('bg-[#16a34a]', 'hover:bg-[#15803d]');
-      btnApplyLayout.classList.add('bg-[#2563eb]', 'hover:bg-[#1d4ed8]');
-    }, 850);
-  };
-
-  const applyCustomCopiesChange = () => {
+  const applyLiveCopiesChange = () => {
     const custom = typeof window.hasCustomPageCopies === 'function' && window.hasCustomPageCopies();
     if (custom) {
       State.duplicatePages = false;
@@ -16001,7 +16036,15 @@ setTimeout(() => {
     }
     State.isManualLocked = false;
     if (window.state) state.isManualLocked = false;
-    hasDirtyDraft = false;
+
+    // Smart 1x1 grid auto-expand when total quantity > 1 so copies appear together on Sheet 1
+    const totalUnits = getUnitsTotal();
+    if ((Number(State.cols) || 1) === 1 && (Number(State.rows) || 1) === 1 && totalUnits > 1 && typeof window.resetAndCleanImposition === 'function') {
+      window.resetAndCleanImposition();
+      updateTotalBadge();
+      return;
+    }
+
     updateTotalBadge();
     if (typeof recalculateImposition === 'function') recalculateImposition();
     if (typeof updateStatusBadge === 'function') updateStatusBadge();
@@ -16011,188 +16054,157 @@ setTimeout(() => {
     if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
   };
 
-  const commitAllLayoutInputs = (withFlash = true) => {
-    const prevCols = Number(State.cols) || 1;
-    const prevRows = Number(State.rows) || 1;
-    // 1. Commit Grid, Gutters, Margins & Back Offset inputs
-    const numVal = (id, min, max) => {
-      const el = document.getElementById(id);
-      if (!el) return null;
-      const v = parseFloat(el.value);
-      if (!Number.isFinite(v)) return null;
-      return Math.max(min, Math.min(max, v));
-    };
-    const colsV = numVal('inputCols', 1, 50);
-    const rowsV = numVal('inputRows', 1, 50);
-    const gxV = numVal('gutterX', 0, 100);
-    const gyV = numVal('gutterY', 0, 100);
-    const mtV = numVal('inputMarginTop', 0, 100);
-    const msV = numVal('inputMarginSide', 0, 100);
-    const bxV = numVal('inputBackOffsetX', -20, 20);
-    const byV = numVal('inputBackOffsetY', -20, 20);
-    const pwV = numVal('inputPageWidth', 5, 2000);
-    const phV = numVal('inputPageHeight', 5, 2000);
-
-    if (colsV !== null) { State.cols = Math.round(colsV); if (window.state) state.cols = State.cols; }
-    if (rowsV !== null) { State.rows = Math.round(rowsV); if (window.state) state.rows = State.rows; }
-    if (gxV !== null) { State.gutterX = gxV; if (window.state) state.gutterX = gxV; }
-    if (gyV !== null) { State.gutterY = gyV; if (window.state) state.gutterY = gyV; }
-    if (mtV !== null) {
-      State.marginTop = mtV;
-      if (State.margins) State.margins.top = mtV;
-      if (window.state) { state.marginTop = mtV; if (state.margins) state.margins.top = mtV; }
-    }
-    if (msV !== null) {
-      State.marginSide = msV;
-      if (State.margins) { State.margins.left = msV; State.margins.right = msV; }
-      if (window.state) { state.marginSide = msV; if (state.margins) { state.margins.left = msV; state.margins.right = msV; } }
-    }
-    if (bxV !== null) { State.backOffsetX = bxV; if (window.state) state.backOffsetX = bxV; }
-    if (byV !== null) { State.backOffsetY = byV; if (window.state) state.backOffsetY = byV; }
-    if (pwV !== null && phV !== null && (Math.abs(pwV - (State.sourcePageWidth || 0)) > 0.01 || Math.abs(phV - (State.sourcePageHeight || 0)) > 0.01)) {
-      State.sourcePageWidth = pwV;
-      State.sourcePageHeight = phV;
-      if (State.product) { State.product.width = pwV; State.product.height = phV; }
-      if (window.state) {
-        state.sourcePageWidth = pwV; state.sourcePageHeight = phV;
-        if (state.product) { state.product.width = pwV; state.product.height = phV; }
-      }
-      if (Array.isArray(State.pdfPages) && State.pdfPages.length === 1) {
-        State.pdfPages[0].width = pwV; State.pdfPages[0].height = phV;
-        State.pdfPages[0].widthMm = pwV; State.pdfPages[0].heightMm = phV;
-      }
-    }
-
-    // 2. Commit all per-page copy quantity draft inputs
-    const pages = Array.isArray(State.pdfPages) ? State.pdfPages : [];
-    const inputs = Array.from(listEl.querySelectorAll('.qty-page-input'));
-    let totalCommitted = 0;
-    inputs.forEach((inp) => {
-      const idx = Number(inp.getAttribute('data-page-idx'));
-      if (!Number.isInteger(idx) || !pages[idx]) return;
-      const val = Math.max(0, Math.min(999, Math.floor(Number(inp.value) || 0)));
-      inp.value = String(val);
-      pages[idx].copies = val;
-      pages[idx].qty = val;
-      totalCommitted += val;
-    });
-
-    // 3. Smart 1x1 grid auto-expand when total Page Quantities > 1 so copies appear together on Sheet 1
-    const was1x1 = (prevCols === 1 && prevRows === 1 && State.cols === 1 && State.rows === 1);
-    if (was1x1 && totalCommitted > 1 && typeof window.resetAndCleanImposition === 'function') {
-      hasDirtyDraft = false;
-      window.resetAndCleanImposition();
-      updateTotalBadge();
-      if (withFlash) flashApplyConfirmation();
-      return;
-    }
-
-    applyCustomCopiesChange();
-    if (withFlash) flashApplyConfirmation();
-  };
-
   const renderQtyGrid = (forceRebuild = false) => {
     const pages = Array.isArray(State.pdfPages) ? State.pdfPages : [];
-    // Always visible whenever 1+ source pages are loaded
     if (pages.length === 0) {
       section.classList.add('hidden');
       listEl.innerHTML = '';
       lastSignature = '';
-      hasDirtyDraft = false;
       return;
     }
     section.classList.remove('hidden');
 
-    const sig = pages.map((p, i) => `${i}:${p.pageNumber || (i + 1)}:${p.fileId || ''}`).join('|');
-    if (!forceRebuild && sig === lastSignature && listEl.children.length === pages.length) {
-      if (!hasDirtyDraft) {
-        const inputs = listEl.querySelectorAll('.qty-page-input');
-        pages.forEach((p, idx) => {
-          const q = Math.max(0, typeof p.copies === 'number' ? p.copies : 1);
-          if (inputs[idx] && document.activeElement !== inputs[idx]) {
-            inputs[idx].value = String(q);
-          }
-        });
+    const duplexPairs = isDuplexPairMode();
+    const sig = (duplexPairs ? 'D|' : 'S|') + pages.map((p, i) => `${i}:${p.pageNumber || (i + 1)}:${p.fileId || ''}`).join('|');
+    const expectedCount = duplexPairs ? Math.ceil(pages.length / 2) : pages.length;
+
+    if (!forceRebuild && sig === lastSignature && listEl.children.length === expectedCount) {
+      const inputs = listEl.querySelectorAll('.qty-page-input');
+      for (let k = 0; k < expectedCount; k++) {
+        const pIdx = duplexPairs ? k * 2 : k;
+        const p = pages[pIdx];
+        const q = Math.max(0, typeof p?.copies === 'number' ? p.copies : 1);
+        if (inputs[k] && document.activeElement !== inputs[k]) {
+          inputs[k].value = String(q);
+        }
       }
       updateTotalBadge();
       return;
     }
 
     lastSignature = sig;
-    hasDirtyDraft = false;
     listEl.innerHTML = '';
-    pages.forEach((p, idx) => {
-      const qty = Math.max(0, typeof p.copies === 'number' ? p.copies : 1);
-      const cell = document.createElement('div');
-      cell.className = 'flex items-center justify-between gap-1 px-1.5 py-0.5 rounded bg-[#1e1f22] border border-white/[0.06] min-w-0';
-      const wTxt = Math.round(Number(p.widthMm ?? p.width) || 0);
-      const hTxt = Math.round(Number(p.heightMm ?? p.height) || 0);
-      const fileHint = p.fileName ? ` · ${String(p.fileName).replace(/\.[^.]+$/, '')}` : '';
-      cell.title = `P.${p.pageNumber || (idx + 1)} (${wTxt}×${hTxt} mm${fileHint})`;
+    const isEn = (typeof State !== 'undefined' && State.lang === 'en');
 
-      const lbl = document.createElement('span');
-      lbl.className = 'text-[10px] font-semibold text-[#e4e4e7] shrink-0';
-      lbl.textContent = `P.${p.pageNumber || (idx + 1)}`;
+    if (duplexPairs) {
+      for (let idx = 0; idx < pages.length; idx += 2) {
+        const fPage = pages[idx];
+        const bPage = pages[idx + 1] || null;
+        const qty = Math.max(0, typeof fPage.copies === 'number' ? fPage.copies : 1);
+        if (bPage) { bPage.copies = qty; bPage.qty = qty; }
 
-      const inp = document.createElement('input');
-      inp.type = 'number';
-      inp.min = '0';
-      inp.max = '999';
-      inp.step = '1';
-      inp.value = String(qty);
-      inp.className = 'qty-page-input w-9 h-[18px] px-1 bg-[#2b2d30] border border-[#52525b] rounded text-right font-mono text-[10px] text-white';
-      inp.style.setProperty('height', '18px', 'important');
-      inp.setAttribute('data-page-idx', String(idx));
-      inp.addEventListener('input', () => {
-        hasDirtyDraft = true;
-        updateTotalBadge();
+        const fNum = fPage.pageNumber || (idx + 1);
+        const bNum = bPage ? (bPage.pageNumber || (idx + 2)) : null;
+
+        const cell = document.createElement('div');
+        cell.className = 'flex items-center justify-between gap-1 px-1.5 py-0.5 rounded bg-[#1e1f22] border border-white/[0.06] min-w-0';
+        cell.title = bNum
+          ? (isEn ? `Front P.${fNum} / Back P.${bNum}` : `Priekis P.${fNum} / Nugara P.${bNum}`)
+          : (isEn ? `Front P.${fNum} / Blank Back` : `Priekis P.${fNum} / Tuščia nugara`);
+
+        const lbl = document.createElement('span');
+        lbl.className = 'text-[10px] font-semibold text-[#e4e4e7] shrink-0';
+        lbl.textContent = bNum ? `${fNum}–${bNum}` : `P.${fNum}`;
+
+        const inp = document.createElement('input');
+        inp.type = 'number';
+        inp.min = '0';
+        inp.max = '999';
+        inp.step = '1';
+        inp.value = String(qty);
+        inp.className = 'qty-page-input w-9 h-[18px] px-1 bg-[#2b2d30] border border-[#52525b] rounded text-right font-mono text-[10px] text-white';
+        inp.style.setProperty('height', '18px', 'important');
+        inp.setAttribute('data-page-idx', String(idx));
+        inp.setAttribute('data-pair-start', String(idx));
+
+        const onPairChange = () => {
+          const raw = inp.value.trim();
+          if (raw === '') return;
+          const val = Math.max(0, Math.min(999, Math.floor(Number(raw) || 0)));
+          fPage.copies = val;
+          fPage.qty = val;
+          if (bPage) { bPage.copies = val; bPage.qty = val; }
+          applyLiveCopiesChange();
+        };
+        inp.addEventListener('input', onPairChange);
+        inp.addEventListener('change', onPairChange);
+
+        cell.appendChild(lbl);
+        cell.appendChild(inp);
+        listEl.appendChild(cell);
+      }
+    } else {
+      pages.forEach((p, idx) => {
+        const qty = Math.max(0, typeof p.copies === 'number' ? p.copies : 1);
+        const cell = document.createElement('div');
+        cell.className = 'flex items-center justify-between gap-1 px-1.5 py-0.5 rounded bg-[#1e1f22] border border-white/[0.06] min-w-0';
+        const wTxt = Math.round(Number(p.widthMm ?? p.width) || 0);
+        const hTxt = Math.round(Number(p.heightMm ?? p.height) || 0);
+        const fileHint = p.fileName ? ` · ${String(p.fileName).replace(/\.[^.]+$/, '')}` : '';
+        cell.title = `P.${p.pageNumber || (idx + 1)} (${wTxt}×${hTxt} mm${fileHint})`;
+
+        const lbl = document.createElement('span');
+        lbl.className = 'text-[10px] font-semibold text-[#e4e4e7] shrink-0';
+        lbl.textContent = `P.${p.pageNumber || (idx + 1)}`;
+
+        const inp = document.createElement('input');
+        inp.type = 'number';
+        inp.min = '0';
+        inp.max = '999';
+        inp.step = '1';
+        inp.value = String(qty);
+        inp.className = 'qty-page-input w-9 h-[18px] px-1 bg-[#2b2d30] border border-[#52525b] rounded text-right font-mono text-[10px] text-white';
+        inp.style.setProperty('height', '18px', 'important');
+        inp.setAttribute('data-page-idx', String(idx));
+
+        const onSingleChange = () => {
+          const raw = inp.value.trim();
+          if (raw === '') return;
+          const val = Math.max(0, Math.min(999, Math.floor(Number(raw) || 0)));
+          p.copies = val;
+          p.qty = val;
+          applyLiveCopiesChange();
+        };
+        inp.addEventListener('input', onSingleChange);
+        inp.addEventListener('change', onSingleChange);
+
+        cell.appendChild(lbl);
+        cell.appendChild(inp);
+        listEl.appendChild(cell);
       });
-      inp.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          commitAllLayoutInputs(true);
-        }
-      });
-
-      cell.appendChild(lbl);
-      cell.appendChild(inp);
-      listEl.appendChild(cell);
-    });
+    }
     updateTotalBadge();
   };
-
-  btnApplyLayout?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    commitAllLayoutInputs(true);
-  });
-
-  // Pressing Enter in any Layout numeric input commits all settings cleanly
-  ['inputCols', 'inputRows', 'gutterX', 'gutterY', 'inputPageWidth', 'inputPageHeight', 'inputMarginTop', 'inputMarginSide', 'inputBackOffsetX', 'inputBackOffsetY'].forEach(id => {
-    document.getElementById(id)?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        commitAllLayoutInputs(true);
-      }
-    });
-  });
 
   btnSplit?.addEventListener('click', (e) => {
     e.stopPropagation();
     const pages = Array.isArray(State.pdfPages) ? State.pdfPages : [];
     if (pages.length === 0) return;
-    if ((Number(State.cols) || 1) === 1 && (Number(State.rows) || 1) === 1 && pages.length > 1 && typeof window.resetAndCleanImposition === 'function') {
+    const duplexPairs = isDuplexPairMode();
+    const unitCount = duplexPairs ? Math.ceil(pages.length / 2) : pages.length;
+    if ((Number(State.cols) || 1) === 1 && (Number(State.rows) || 1) === 1 && unitCount > 1 && typeof window.resetAndCleanImposition === 'function') {
       window.resetAndCleanImposition();
     }
     const cap = Math.max(1, (Number(State.cols) || 1) * (Number(State.rows) || 1));
-    const base = Math.floor(cap / pages.length);
-    const rem = cap % pages.length;
-    pages.forEach((p, idx) => {
-      const q = base + (idx < rem ? 1 : 0);
-      p.copies = q;
-      p.qty = q;
-    });
+    const base = Math.floor(cap / unitCount);
+    const rem = cap % unitCount;
+    if (duplexPairs) {
+      for (let k = 0; k < unitCount; k++) {
+        const q = base + (k < rem ? 1 : 0);
+        const fP = pages[k * 2];
+        const bP = pages[k * 2 + 1];
+        if (fP) { fP.copies = q; fP.qty = q; }
+        if (bP) { bP.copies = q; bP.qty = q; }
+      }
+    } else {
+      pages.forEach((p, idx) => {
+        const q = base + (idx < rem ? 1 : 0);
+        p.copies = q;
+        p.qty = q;
+      });
+    }
     renderQtyGrid(true);
-    applyCustomCopiesChange();
+    applyLiveCopiesChange();
   });
 
   btnReset?.addEventListener('click', (e) => {
@@ -16200,13 +16212,12 @@ setTimeout(() => {
     const pages = Array.isArray(State.pdfPages) ? State.pdfPages : [];
     pages.forEach(p => { p.copies = 1; p.qty = 1; });
     renderQtyGrid(true);
-    applyCustomCopiesChange();
+    applyLiveCopiesChange();
   });
 
   document.getElementById('btnLangEn')?.addEventListener('click', () => setTimeout(updateTotalBadge, 0));
   document.getElementById('btnLangLt')?.addEventListener('click', () => setTimeout(updateTotalBadge, 0));
 
-  window.applyLayoutSettings = commitAllLayoutInputs;
   window.syncInlineQtyUI = (force = false) => renderQtyGrid(force);
   window.syncQtyPopoverUI = window.syncInlineQtyUI;
   syncSectionVisuals();

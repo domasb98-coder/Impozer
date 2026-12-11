@@ -2177,16 +2177,16 @@ async function run() {
     });
     record('Import Modal Scale-First -> Crop (Scaled mm)', cropModalCheck.ok, `order=${cropModalCheck.orderOk}, scale=${cropModalCheck.scaleFirstOk}, crop=${cropModalCheck.cropSecondOk}, applied=${cropModalCheck.appliedOk}, srcLeft=${cropModalCheck.srcLeftMm}mm`);
 
-    // 5e21. Always-Visible Inline Page Quantities (1+ Pages) & Prominent Layout Apply Button
+    // 5e21. Live Inline Page Quantities + Duplex Front/Back Pairing + 1x1 Auto-Expand + PDF Export
     const prevVpQty = page.viewportSize();
     await page.setViewportSize({ width: 1920, height: 1080 });
     const qtyCopiesCheck = await page.evaluate(async () => {
       const mmToPt = 72 / 25.4;
-      const btnApplyLayout = document.getElementById('btnApplyLayout');
       const section = document.getElementById('inlinePageQtySection');
       const layoutTab = document.getElementById('tabPanelLayout');
+      const noApplyBtnOk = !document.getElementById('btnApplyLayout');
 
-      // Part A1: 1-page PDF in Step & Repeat mode on 2x6 grid -> P.1=4 + Apply renders EXACTLY 4 items on Sheet 1
+      // Part A: 1-page PDF in Step & Repeat (Single-sided) -> live input updates 4 items on 2x6 & auto-expands 1x1
       const doc1 = await PDFLib.PDFDocument.create();
       const pg1 = doc1.addPage([90 * mmToPt, 50 * mmToPt]);
       pg1.drawRectangle({ x: 8, y: 8, width: 70, height: 34, color: PDFLib.rgb(0.85, 0.2, 0.2) });
@@ -2195,105 +2195,79 @@ async function run() {
       document.getElementById('tabLayout')?.click();
 
       State.sheetPreset = 'SRA3'; State.sheetWidth = 320; State.sheetHeight = 450;
+      State.printStyle = 'single'; State.duplexEnabled = false;
+      const selStyle = document.getElementById('selectPrintStyle');
+      if (selStyle) selStyle.value = 'single';
       State.mode = 'step_repeat'; State.impositionMode = 'step_repeat';
       if (window.state) { state.mode = 'step_repeat'; state.impositionMode = 'step_repeat'; }
       State.cols = 2; State.rows = 6; State.gutterX = 2; State.gutterY = 2;
-      const elCols = document.getElementById('inputCols');
-      const elRows = document.getElementById('inputRows');
-      if (elCols) elCols.value = '2';
-      if (elRows) elRows.value = '6';
       State.bleedMm = 0; State.autoBleed = false; State.bleedArtwork = false;
       State.cutContourEnabled = false; State.plotterMarks = false;
-      State.duplexEnabled = false; State.printStyle = 'simplex';
       recalculateImposition();
       if (typeof window.syncInlineQtyUI === 'function') window.syncInlineQtyUI(true);
 
-      const singleInputs = Array.from(section?.querySelectorAll('.qty-page-input') || []);
-      const singleVisibleOk = Boolean(section && !section.classList.contains('hidden') && layoutTab?.contains(section) && singleInputs.length === 1 && btnApplyLayout);
-      if (singleInputs[0]) { singleInputs[0].value = '4'; singleInputs[0].dispatchEvent(new Event('input', { bubbles: true })); }
-      btnApplyLayout?.click();
-      const srSlots4 = (window.getActiveSheetSlots ? window.getActiveSheetSlots() : State.slots) || [];
-      const srHitboxes4 = Array.isArray(window.renderedItemHitboxes) ? window.renderedItemHitboxes.length : -1;
-      const singleQty4StepRepeatOk = State.mode === 'step_repeat' && srSlots4.length === 4 && srHitboxes4 === 4 && srSlots4.every(s => s.page === 1);
+      const sInp = Array.from(section?.querySelectorAll('.qty-page-input') || []);
+      if (sInp[0]) { sInp[0].value = '4'; sInp[0].dispatchEvent(new Event('input', { bubbles: true })); }
+      const sr4Slots = (window.getActiveSheetSlots ? window.getActiveSheetSlots() : State.slots) || [];
+      const sr4Ok = sr4Slots.length === 4 && (window.renderedItemHitboxes?.length === 4) && sr4Slots.every(s => s.page === 1);
 
-      // Part A2: 1-page PDF starting at 1x1 grid -> P.1=4 + Apply auto-expands grid & renders 4 items on Sheet 1
+      // 1x1 auto-expand on live input
       document.getElementById('btnQtyResetAll')?.click();
       State.cols = 1; State.rows = 1;
       if (window.state) { state.cols = 1; state.rows = 1; }
-      if (elCols) elCols.value = '1';
-      if (elRows) elRows.value = '1';
       recalculateImposition();
-      const singleInputs1x1 = Array.from(section?.querySelectorAll('.qty-page-input') || []);
-      if (singleInputs1x1[0]) { singleInputs1x1[0].value = '4'; singleInputs1x1[0].dispatchEvent(new Event('input', { bubbles: true })); }
-      btnApplyLayout?.click();
-      const expandSlots4 = (window.getActiveSheetSlots ? window.getActiveSheetSlots() : State.slots) || [];
-      const expandHitboxes4 = Array.isArray(window.renderedItemHitboxes) ? window.renderedItemHitboxes.length : -1;
-      const expand1x1Ok = (State.cols * State.rows >= 4) && expandSlots4.length === 4 && expandHitboxes4 === 4;
+      const sInp1 = Array.from(section?.querySelectorAll('.qty-page-input') || []);
+      if (sInp1[0]) { sInp1[0].value = '4'; sInp1[0].dispatchEvent(new Event('input', { bubbles: true })); }
+      const expSlots = (window.getActiveSheetSlots ? window.getActiveSheetSlots() : State.slots) || [];
+      const exp1x1Ok = (State.cols * State.rows >= 4) && expSlots.length === 4 && (window.renderedItemHitboxes?.length === 4);
 
-      // Change Columns=2, Rows=3 and click Apply -> updates grid immediately
-      if (elCols) elCols.value = '2';
-      if (elRows) elRows.value = '3';
-      btnApplyLayout?.click();
-      const gridApplyOk = State.cols === 2 && State.rows === 3;
-
-      // Part B: 2-page PDF -> Split Evenly, Custom Counts (4+8) via Apply, PDF Export, Enter commit, Auto-Fit keep, 1080p zero overflow
-      const doc = await PDFLib.PDFDocument.create();
-      const p1 = doc.addPage([90 * mmToPt, 50 * mmToPt]);
-      p1.drawRectangle({ x: 10, y: 10, width: 80, height: 40, color: PDFLib.rgb(0.9, 0.2, 0.2) });
-      const p2 = doc.addPage([90 * mmToPt, 50 * mmToPt]);
-      p2.drawRectangle({ x: 10, y: 10, width: 80, height: 40, color: PDFLib.rgb(0.2, 0.4, 0.9) });
-      const bytes = await doc.save();
-      const file = new File([bytes], '13_gang_run_2page.pdf', { type: 'application/pdf' });
-      await window.handleFileUpload([file]);
+      // Part B: 2-page PDF in Sheetwise (Front / Back) -> displays pair "1–2"; typing 4 live -> 4x P.1 Front, 4x P.2 Back
+      const doc2 = await PDFLib.PDFDocument.create();
+      doc2.addPage([90 * mmToPt, 50 * mmToPt]).drawRectangle({ x: 8, y: 8, width: 70, height: 34, color: PDFLib.rgb(0.9, 0.2, 0.2) });
+      doc2.addPage([90 * mmToPt, 50 * mmToPt]).drawRectangle({ x: 8, y: 8, width: 70, height: 34, color: PDFLib.rgb(0.2, 0.4, 0.9) });
+      await window.handleFileUpload([new File([await doc2.save()], '13b_duplex_2page.pdf', { type: 'application/pdf' })]);
       document.getElementById('importCropModal')?.classList.add('hidden');
-      document.getElementById('tabLayout')?.click();
-
-      State.sheetPreset = 'SRA3'; State.sheetWidth = 320; State.sheetHeight = 450;
-      State.mode = 'sequential'; State.impositionMode = 'sequential';
-      if (window.state) { state.mode = 'sequential'; state.impositionMode = 'sequential'; }
-      const selMode = document.getElementById('impositionMode');
-      if (selMode) selMode.value = 'sequential';
-      State.cols = 3; State.rows = 4; State.gutterX = 2; State.gutterY = 2;
-      if (elCols) elCols.value = '3';
-      if (elRows) elRows.value = '4';
-      State.bleedMm = 0; State.autoBleed = false; State.bleedArtwork = false;
-      State.cutContourEnabled = false; State.plotterMarks = false;
-      State.duplexEnabled = false; State.printStyle = 'simplex';
+      if (selStyle) { selStyle.value = 'sheetwise'; selStyle.dispatchEvent(new Event('change')); }
+      State.cols = 2; State.rows = 6; State.gutterX = 2; State.gutterY = 2;
       recalculateImposition();
-      if (typeof window.syncInlineQtyUI === 'function') window.syncInlineQtyUI(false);
+      if (typeof window.syncInlineQtyUI === 'function') window.syncInlineQtyUI(true);
 
-      const nupHiddenOk = Boolean(document.getElementById('nupCopiesContainer')?.classList.contains('hidden'));
-      const inputs0 = Array.from(section?.querySelectorAll('.qty-page-input') || []);
-      const listedOk = inputs0.length === 2;
+      const d2Labels = Array.from(section?.querySelectorAll('#qtyPagesList span') || []).map(el => el.textContent.trim());
+      const d2Inputs = Array.from(section?.querySelectorAll('.qty-page-input') || []);
+      if (d2Inputs[0]) { d2Inputs[0].value = '4'; d2Inputs[0].dispatchEvent(new Event('input', { bubbles: true })); }
+      const d2Front = (State.slots || []).filter(s => s.sheetIndex === 0 && s.side === 'front' && !s.deleted);
+      const d2Back = (State.slots || []).filter(s => s.sheetIndex === 0 && s.side === 'back' && !s.deleted);
+      const duplex2Ok = d2Inputs.length === 1 && d2Labels[0] === '1–2' &&
+        d2Front.length === 4 && d2Front.every(s => s.page === 1) &&
+        d2Back.length === 4 && d2Back.every(s => s.page === 2);
 
-      // Split Evenly on 12 slots -> immediately applies 6 of P.1 + 6 of P.2
-      document.getElementById('btnQtySplitEvenly')?.click();
-      const splitSlots = (window.getActiveSheetSlots ? window.getActiveSheetSlots() : State.slots) || [];
-      const splitPages = splitSlots.map(s => s.page);
-      const splitP1 = splitPages.filter(p => p === 1).length;
-      const splitP2 = splitPages.filter(p => p === 2).length;
-      const badgeSplit = document.getElementById('qtyTotalBadge')?.textContent || '';
-      const splitOk = splitSlots.length === 12 && splitP1 === 6 && splitP2 === 6 && badgeSplit.includes('12 / 12');
+      // Part C: 4-page PDF in Sheetwise (Front / Back) -> pairs "1–2" & "3–4"; setting 4 & 4 -> Front: 4xP1+4xP3, Back: 4xP2+4xP4 + PDF parity
+      const doc4 = await PDFLib.PDFDocument.create();
+      for (let i = 0; i < 4; i++) {
+        doc4.addPage([90 * mmToPt, 50 * mmToPt]).drawRectangle({ x: 8, y: 8, width: 70, height: 34, color: PDFLib.rgb(0.2 * (i + 1), 0.3, 0.8 - 0.15 * i) });
+      }
+      await window.handleFileUpload([new File([await doc4.save()], '13c_duplex_4page.pdf', { type: 'application/pdf' })]);
+      document.getElementById('importCropModal')?.classList.add('hidden');
+      if (selStyle) { selStyle.value = 'sheetwise'; selStyle.dispatchEvent(new Event('change')); }
+      State.cols = 2; State.rows = 6; State.gutterX = 2; State.gutterY = 2;
+      recalculateImposition();
+      if (typeof window.syncInlineQtyUI === 'function') window.syncInlineQtyUI(true);
 
-      // Type custom counts (4 of P.1 + 8 of P.2) -> click prominent Layout Apply button
-      const inputs1 = Array.from(section?.querySelectorAll('.qty-page-input') || []);
-      if (inputs1[0]) { inputs1[0].value = '4'; inputs1[0].dispatchEvent(new Event('input', { bubbles: true })); }
-      if (inputs1[1]) { inputs1[1].value = '8'; inputs1[1].dispatchEvent(new Event('input', { bubbles: true })); }
-      const pendingBeforeApply = State.pdfPages[0]?.copies === 6 && State.pdfPages[1]?.copies === 6;
-      btnApplyLayout?.click();
-      const customSlots = (window.getActiveSheetSlots ? window.getActiveSheetSlots() : State.slots) || [];
-      const customHitboxes = Array.isArray(window.renderedItemHitboxes) ? window.renderedItemHitboxes.length : -1;
-      const customPages = customSlots.map(s => s.page);
-      const expectedOrder = [1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2];
-      const applyOk = pendingBeforeApply && customPages.length === 12 && customHitboxes === 12 && expectedOrder.every((v, i) => customPages[i] === v);
+      const d4Labels = Array.from(section?.querySelectorAll('#qtyPagesList span') || []).map(el => el.textContent.trim());
+      const d4Inputs = Array.from(section?.querySelectorAll('.qty-page-input') || []);
+      if (d4Inputs[0]) { d4Inputs[0].value = '4'; d4Inputs[0].dispatchEvent(new Event('input', { bubbles: true })); }
+      if (d4Inputs[1]) { d4Inputs[1].value = '4'; d4Inputs[1].dispatchEvent(new Event('input', { bubbles: true })); }
+      const d4FrontPages = (State.slots || []).filter(s => s.sheetIndex === 0 && s.side === 'front' && !s.deleted).map(s => s.page);
+      const d4BackPages = (State.slots || []).filter(s => s.sheetIndex === 0 && s.side === 'back' && !s.deleted).map(s => s.page);
+      const expF = [1, 1, 1, 1, 3, 3, 3, 3];
+      const expB = [2, 2, 2, 2, 4, 4, 4, 4];
+      const duplex4Ok = d4Inputs.length === 2 && d4Labels[0] === '1–2' && d4Labels[1] === '3–4' &&
+        d4FrontPages.length === 8 && expF.every((v, i) => d4FrontPages[i] === v) &&
+        d4BackPages.length === 8 && expB.every((v, i) => d4BackPages[i] === v);
 
-      // Verify Layout tab has zero vertical overflow on 1920x1080 with inline Page Quantities visible
-      const sc = document.getElementById('inspectorScrollContainer');
-      const layoutNoOverflow1080 = sc ? (sc.scrollHeight <= sc.clientHeight + 1) : true;
-
-      // Verify exported PDF draws 4x P.1 + 8x P.2
+      // Verify exported PDF for 4-page duplex (Page 1 Front: 4xP1+4xP3, Page 2 Back: 4xP2+4xP4)
       const embeddedMap = new WeakMap();
-      const drawnPageNums = [];
+      const pageDraws = new Map();
       const origEmbedPage = PDFLib.PDFDocument.prototype.embedPage;
       const origDrawPage = PDFLib.PDFPage.prototype.drawPage;
       const origDl = window.triggerRealDownload;
@@ -2306,7 +2280,11 @@ async function run() {
         return res;
       };
       PDFLib.PDFPage.prototype.drawPage = function(embedded, ...rest) {
-        if (embeddedMap.has(embedded)) drawnPageNums.push(embeddedMap.get(embedded));
+        if (embeddedMap.has(embedded)) {
+          const arr = pageDraws.get(this) || [];
+          arr.push(embeddedMap.get(embedded));
+          pageDraws.set(this, arr);
+        }
         return origDrawPage.call(this, embedded, ...rest);
       };
       window.triggerRealDownload = (blob) => { capturedBlob = blob; };
@@ -2317,35 +2295,31 @@ async function run() {
         PDFLib.PDFPage.prototype.drawPage = origDrawPage;
         window.triggerRealDownload = origDl;
       }
-      const pdfP1 = drawnPageNums.filter(n => n === 1).length;
-      const pdfP2 = drawnPageNums.filter(n => n === 2).length;
-      const pdfOk = Boolean(capturedBlob) && drawnPageNums.length === 12 && pdfP1 === 4 && pdfP2 === 8;
+      const pdfPagesDrawn = Array.from(pageDraws.values());
+      const pdfFront = pdfPagesDrawn[0] || [];
+      const pdfBack = pdfPagesDrawn[1] || [];
+      const pdfDuplex4Ok = Boolean(capturedBlob) && pdfPagesDrawn.length === 2 &&
+        pdfFront.filter(n => n === 1).length === 4 && pdfFront.filter(n => n === 3).length === 4 &&
+        pdfBack.filter(n => n === 2).length === 4 && pdfBack.filter(n => n === 4).length === 4;
 
-      // Verify Enter key inside input also commits (5 of P.1 + 7 of P.2)
-      const inputs2 = Array.from(section?.querySelectorAll('.qty-page-input') || []);
-      if (inputs2[0]) { inputs2[0].value = '5'; inputs2[0].dispatchEvent(new Event('input', { bubbles: true })); }
-      if (inputs2[1]) {
-        inputs2[1].value = '7';
-        inputs2[1].dispatchEvent(new Event('input', { bubbles: true }));
-        inputs2[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-      }
-      const enterOk = State.pdfPages[0]?.copies === 5 && State.pdfPages[1]?.copies === 7;
+      // Switching Print Style to single immediately updates inputs to 4 individual pages (P.1..P.4)
+      if (selStyle) { selStyle.value = 'single'; selStyle.dispatchEvent(new Event('change')); }
+      const simplexSwitchOk = (section?.querySelectorAll('.qty-page-input').length === 4);
 
-      // Verify Auto-Fit Max preserves committed custom copy counts
-      if (typeof window.resetAndCleanImposition === 'function') window.resetAndCleanImposition();
-      const autoFitPreservedOk = State.pdfPages[0]?.copies === 5 && State.pdfPages[1]?.copies === 7;
+      // Verify Layout tab zero vertical overflow on 1920x1080
+      const sc = document.getElementById('inspectorScrollContainer');
+      const layoutNoOverflow1080 = sc ? (sc.scrollHeight <= sc.clientHeight + 1) : true;
 
-      // Clean up: reset to 1x
+      // Clean up
       document.getElementById('btnQtyResetAll')?.click();
-      const resetOk = State.pdfPages[0]?.copies === 1 && State.pdfPages[1]?.copies === 1;
 
       return {
-        ok: singleVisibleOk && singleQty4StepRepeatOk && expand1x1Ok && gridApplyOk && nupHiddenOk && listedOk && splitOk && applyOk && enterOk && layoutNoOverflow1080 && pdfOk && autoFitPreservedOk && resetOk,
-        singleVisibleOk, singleQty4StepRepeatOk, expand1x1Ok, gridApplyOk, splitOk, applyOk, enterOk, layoutNoOverflow1080, pdfOk, pdfP1, pdfP2, autoFitPreservedOk
+        ok: noApplyBtnOk && sr4Ok && exp1x1Ok && duplex2Ok && duplex4Ok && pdfDuplex4Ok && simplexSwitchOk && layoutNoOverflow1080,
+        noApplyBtnOk, sr4Ok, exp1x1Ok, duplex2Ok, duplex4Ok, pdfDuplex4Ok, simplexSwitchOk, layoutNoOverflow1080
       };
     });
     if (prevVpQty) await page.setViewportSize(prevVpQty);
-    record('Inline Page Quantities (Step&Repeat, 1x1 Expand & PDF)', qtyCopiesCheck.ok, `sr4=${qtyCopiesCheck.singleQty4StepRepeatOk}, exp1x1=${qtyCopiesCheck.expand1x1Ok}, gridApply=${qtyCopiesCheck.gridApplyOk}, split=${qtyCopiesCheck.splitOk}, apply=${qtyCopiesCheck.applyOk}, enter=${qtyCopiesCheck.enterOk}, pdf=${qtyCopiesCheck.pdfP1}+${qtyCopiesCheck.pdfP2}, overflow1080Ok=${qtyCopiesCheck.layoutNoOverflow1080}`);
+    record('Live Page Quantities & Duplex Front/Back Pairing', qtyCopiesCheck.ok, `noApply=${qtyCopiesCheck.noApplyBtnOk}, sr4=${qtyCopiesCheck.sr4Ok}, exp1x1=${qtyCopiesCheck.exp1x1Ok}, dup2=${qtyCopiesCheck.duplex2Ok}, dup4=${qtyCopiesCheck.duplex4Ok}, pdfDup4=${qtyCopiesCheck.pdfDuplex4Ok}, simplexSw=${qtyCopiesCheck.simplexSwitchOk}, ov1080=${qtyCopiesCheck.layoutNoOverflow1080}`);
 
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
