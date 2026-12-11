@@ -13125,6 +13125,7 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
       const y1 = Number(slot.y) || 0;
       const x2 = x1 + (Number(slot.width) || 0);
       const y2 = y1 + (Number(slot.height) || 0);
+      const isMoved = (Math.abs(Number(slot.manualDx) || 0) > 0.01 || Math.abs(Number(slot.manualDy) || 0) > 0.01);
 
       const totalRot = ((Number(slot.rotation || 0) + Number(state.globalRot || 0)) % 360 + 360) % 360;
       const cellBleed = (typeof getCellBleed === 'function')
@@ -13136,52 +13137,17 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
       const bleedTop = Math.max(0, Number(slot.bleedTop ?? cellBleed?.top ?? (State.bleedAsymmetric ? State.bleedTop : baseBleed)) || 0);
       const bleedBottom = Math.max(0, Number(slot.bleedBottom ?? cellBleed?.bottom ?? (State.bleedAsymmetric ? State.bleedBottom : baseBleed)) || 0);
 
-      return { x1, y1, x2, y2, bleedLeft, bleedRight, bleedTop, bleedBottom };
+      return { x1, y1, x2, y2, bleedLeft, bleedRight, bleedTop, bleedBottom, isMoved };
     });
 
-    // 2. Overall block trim bounds
-    const blockMinX = Math.min(...itemBoxes.map(b => b.x1));
-    const blockMaxX = Math.max(...itemBoxes.map(b => b.x2));
-    const blockMinY = Math.min(...itemBoxes.map(b => b.y1));
-    const blockMaxY = Math.max(...itemBoxes.map(b => b.y2));
-
-    // 3. Overall outer bleed extents of slots touching the block perimeter
-    const eps = 0.05;
-    const outerBleedLeft = Math.max(0, ...itemBoxes.filter(b => Math.abs(b.x1 - blockMinX) <= eps).map(b => b.bleedLeft));
-    const outerBleedRight = Math.max(0, ...itemBoxes.filter(b => Math.abs(b.x2 - blockMaxX) <= eps).map(b => b.bleedRight));
-    const outerBleedTop = Math.max(0, ...itemBoxes.filter(b => Math.abs(b.y1 - blockMinY) <= eps).map(b => b.bleedTop));
-    const outerBleedBottom = Math.max(0, ...itemBoxes.filter(b => Math.abs(b.y2 - blockMaxY) <= eps).map(b => b.bleedBottom));
-
-    // 4. Group items into horizontal strips and decide Uniform Grid vs Per-Strip Guillotine Ticks
     const chkMinimal = document.getElementById('checkMinimalCrops');
     const chkGuillotine = document.getElementById('chkIndividualMarks') || document.getElementById('checkIndividualMarks');
-
-    const sortedByY = [...itemBoxes].sort((a, b) => a.y1 - b.y1 || a.x1 - b.x1);
-    const strips = [];
-    for (const box of sortedByY) {
-      const targetStrip = strips.find(st =>
-        Math.min(st.maxY, box.y2) - Math.max(st.minY, box.y1) > 0.2
-      );
-      if (targetStrip) {
-        targetStrip.items.push(box);
-        targetStrip.minY = Math.min(targetStrip.minY, box.y1);
-        targetStrip.maxY = Math.max(targetStrip.maxY, box.y2);
-      } else {
-        strips.push({ minY: box.y1, maxY: box.y2, items: [box] });
-      }
-    }
-    strips.forEach(st => {
-      st.xEdges = dedupeCoords(st.items.flatMap(b => [b.x1, b.x2]), 0.2);
-    });
-
-    const allStripsShareSameX = strips.length <= 1 || strips.every(st =>
-      st.xEdges.length === strips[0].xEdges.length &&
-      st.xEdges.every((vx, i) => Math.abs(vx - strips[0].xEdges[i]) <= 0.2)
-    );
-
+    const isGuillotine = chkGuillotine
+      ? Boolean(chkGuillotine.checked)
+      : (state.marksEachItem !== false && state.individualMarks !== false);
     const isMinimal = chkMinimal
-      ? (Boolean(chkMinimal.checked) && !(chkGuillotine && chkGuillotine.checked))
-      : Boolean(state.marksMinimal && !state.marksEachItem && !state.individualMarks);
+      ? (Boolean(chkMinimal.checked) && !isGuillotine)
+      : Boolean(state.marksMinimal && !isGuillotine);
 
     const weightPt = Number(State.cropWeight) || 0.25;
     const markStyle = (typeof window.getNormalizedMarkStyle === 'function')
@@ -13271,111 +13237,198 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
       }
     }
 
-    // 5. Exterior horizontal ticks on Left/Right perimeter + Uniform or Per-Strip vertical ticks
     const useBleedOrigin = (State.cropOffsetOrigin === 'bleed') || (!isPdf && Boolean(State.bleedArtwork));
-    const effBleedLeft = useBleedOrigin ? outerBleedLeft : 0;
-    const effBleedRight = useBleedOrigin ? outerBleedRight : 0;
-    const effBleedTop = useBleedOrigin ? outerBleedTop : 0;
-    const effBleedBottom = useBleedOrigin ? outerBleedBottom : 0;
 
-    const topStartY = blockMinY - effBleedTop - cropOffset;
-    const bottomStartY = blockMaxY + effBleedBottom + cropOffset;
-    const leftStartX = blockMinX - effBleedLeft - cropOffset;
-    const rightStartX = blockMaxX + effBleedRight + cropOffset;
+    function drawItemCornerMarks(b) {
+      const bL = useBleedOrigin ? b.bleedLeft : 0;
+      const bR = useBleedOrigin ? b.bleedRight : 0;
+      const bT = useBleedOrigin ? b.bleedTop : 0;
+      const bB = useBleedOrigin ? b.bleedBottom : 0;
+      const lX = b.x1 - bL - cropOffset;
+      const rX = b.x2 + bR + cropOffset;
+      const tY = b.y1 - bT - cropOffset;
+      const bY = b.y2 + bB + cropOffset;
 
-    const uniqueY = isMinimal
-      ? dedupeCoords([blockMinY, blockMaxY], 0.2)
-      : dedupeCoords(itemBoxes.flatMap(b => [b.y1, b.y2]), 0.2);
+      // 4 corners: horizontal & vertical ticks
+      drawStyledTick(lX, b.y1, lX - cropLength, b.y1);
+      drawStyledTick(b.x1, tY, b.x1, tY - cropLength);
+      drawStyledTick(rX, b.y1, rX + cropLength, b.y1);
+      drawStyledTick(b.x2, tY, b.x2, tY - cropLength);
+      drawStyledTick(lX, b.y2, lX - cropLength, b.y2);
+      drawStyledTick(b.x1, bY, b.x1, bY + cropLength);
+      drawStyledTick(rX, b.y2, rX + cropLength, b.y2);
+      drawStyledTick(b.x2, bY, b.x2, bY + cropLength);
 
-    uniqueY.forEach(cutY => {
-      // Left margin tick (extending leftward)
-      drawStyledTick(leftStartX, cutY, leftStartX - cropLength, cutY);
-      // Right margin tick (extending rightward)
-      drawStyledTick(rightStartX, cutY, rightStartX + cropLength, cutY);
-    });
-
-    if (isMinimal || allStripsShareSameX) {
-      const uniqueX = isMinimal
-        ? dedupeCoords([blockMinX, blockMaxX], 0.2)
-        : (strips[0]?.xEdges || dedupeCoords([blockMinX, blockMaxX], 0.2));
-
-      uniqueX.forEach(cutX => {
-        drawStyledTick(cutX, topStartY, cutX, topStartY - cropLength);
-        drawStyledTick(cutX, bottomStartY, cutX, bottomStartY + cropLength);
-      });
-    } else {
-      // Mixed-size Guillotine Cuts + Per-Strip Crop Marks:
-      // 1. Top outer margin: ONLY topmost row's vertical X cut lines (no barcode clutter)
-      const topRowX = dedupeCoords(strips[0]?.xEdges || [blockMinX, blockMaxX], 0.1);
-      topRowX.forEach(cutX => {
-        drawStyledTick(cutX, topStartY, cutX, topStartY - cropLength);
-      });
-      // 2. Bottom outer margin: ONLY bottommost row's vertical X cut lines
-      const botRowX = dedupeCoords(strips[strips.length - 1]?.xEdges || [blockMinX, blockMaxX], 0.1);
-      botRowX.forEach(cutX => {
-        drawStyledTick(cutX, bottomStartY, cutX, bottomStartY + cropLength);
-      });
-      // 3. Inner strip edges: clipped per-item vertical trim ticks that fit strictly inside the strip gutter (never overlapping artwork)
-      for (let si = 0; si < strips.length; si++) {
-        const st = strips[si];
-        const stX = dedupeCoords(st.xEdges, 0.1);
-        if (si > 0) {
-          const gapAbove = Math.max(0, st.minY - strips[si - 1].maxY);
-          const halfGap = gapAbove * 0.48;
-          if (halfGap >= 0.4) {
-            const tLen = Math.min(cropLength, Math.max(0.4, halfGap - Math.min(cropOffset, halfGap * 0.35)));
-            const tOff = Math.max(0.15, halfGap - tLen);
-            const yStart = st.minY - tOff;
-            stX.forEach(cutX => drawStyledTick(cutX, yStart, cutX, yStart - tLen, 0.25));
-          }
-        }
-        if (si < strips.length - 1) {
-          const gapBelow = Math.max(0, strips[si + 1].minY - st.maxY);
-          const halfGap = gapBelow * 0.48;
-          if (halfGap >= 0.4) {
-            const tLen = Math.min(cropLength, Math.max(0.4, halfGap - Math.min(cropOffset, halfGap * 0.35)));
-            const tOff = Math.max(0.15, halfGap - tLen);
-            const yStart = st.maxY + tOff;
-            stX.forEach(cutX => drawStyledTick(cutX, yStart, cutX, yStart + tLen, 0.25));
-          }
-        }
+      if (markStyle === 'japanese') {
+        const jpGap = Math.max(1.5, baseBleed || 2);
+        drawSeg(lX, b.y1 - jpGap, lX - cropLength, b.y1 - jpGap);
+        drawSeg(rX, b.y1 - jpGap, rX + cropLength, b.y1 - jpGap);
+        drawSeg(lX, b.y2 + jpGap, lX - cropLength, b.y2 + jpGap);
+        drawSeg(rX, b.y2 + jpGap, rX + cropLength, b.y2 + jpGap);
+        drawSeg(b.x1 - jpGap, tY, b.x1 - jpGap, tY - cropLength);
+        drawSeg(b.x2 + jpGap, tY, b.x2 + jpGap, tY - cropLength);
+        drawSeg(b.x1 - jpGap, bY, b.x1 - jpGap, bY + cropLength);
+        drawSeg(b.x2 + jpGap, bY, b.x2 + jpGap, bY + cropLength);
+      } else if (markStyle === 'target') {
+        const rMm = Math.min(2.2, Math.max(1.2, cropLength * 0.42));
+        const armMm = rMm * 1.5;
+        const mx = (b.x1 + b.x2) / 2, my = (b.y1 + b.y2) / 2;
+        [
+          { x: mx, y: tY - cropLength * 0.5 },
+          { x: mx, y: bY + cropLength * 0.5 },
+          { x: lX - cropLength * 0.5, y: my },
+          { x: rX + cropLength * 0.5, y: my }
+        ].forEach(t => {
+          drawCircleMark(t.x, t.y, rMm);
+          drawSeg(t.x - armMm, t.y, t.x + armMm, t.y);
+          drawSeg(t.x, t.y - armMm, t.x, t.y + armMm);
+        });
       }
     }
 
-    // 6. Style-specific outer registration / Japanese Tombo double bleed+trim extras
-    if (markStyle === 'japanese') {
-      const jpGap = Math.max(1.5, baseBleed || 2);
-      // Parallel bleed-line ticks outside the 4 block perimeter edges (authentic Tombo double marks)
-      drawSeg(leftStartX, blockMinY - jpGap, leftStartX - cropLength, blockMinY - jpGap);
-      drawSeg(rightStartX, blockMinY - jpGap, rightStartX + cropLength, blockMinY - jpGap);
-      drawSeg(leftStartX, blockMaxY + jpGap, leftStartX - cropLength, blockMaxY + jpGap);
-      drawSeg(rightStartX, blockMaxY + jpGap, rightStartX + cropLength, blockMaxY + jpGap);
-      drawSeg(blockMinX - jpGap, topStartY, blockMinX - jpGap, topStartY - cropLength);
-      drawSeg(blockMaxX + jpGap, topStartY, blockMaxX + jpGap, topStartY - cropLength);
-      drawSeg(blockMinX - jpGap, bottomStartY, blockMinX - jpGap, bottomStartY + cropLength);
-      drawSeg(blockMaxX + jpGap, bottomStartY, blockMaxX + jpGap, bottomStartY + cropLength);
-      // Corner connecting bridges between trim and bleed marks
-      drawSeg(leftStartX - cropLength, blockMinY, leftStartX - cropLength, blockMinY - jpGap);
-      drawSeg(rightStartX + cropLength, blockMinY, rightStartX + cropLength, blockMinY - jpGap);
-      drawSeg(leftStartX - cropLength, blockMaxY, leftStartX - cropLength, blockMaxY + jpGap);
-      drawSeg(rightStartX + cropLength, blockMaxY, rightStartX + cropLength, blockMaxY + jpGap);
-    } else if (markStyle === 'target') {
-      const rMm = Math.min(2.2, Math.max(1.2, cropLength * 0.42));
-      const armMm = rMm * 1.5;
-      const midX = (blockMinX + blockMaxX) / 2;
-      const midY = (blockMinY + blockMaxY) / 2;
-      const targets = [
-        { x: midX, y: topStartY - cropLength * 0.5 },
-        { x: midX, y: bottomStartY + cropLength * 0.5 },
-        { x: leftStartX - cropLength * 0.5, y: midY },
-        { x: rightStartX + cropLength * 0.5, y: midY }
-      ];
-      targets.forEach(t => {
-        drawCircleMark(t.x, t.y, rMm);
-        drawSeg(t.x - armMm, t.y, t.x + armMm, t.y);
-        drawSeg(t.x, t.y - armMm, t.x, t.y + armMm);
-      });
+    // Mode 1: Crop Marks ON, Guillotine Cuts OFF, Outer Perimeter OFF -> per-item 4-corner marks around every live item
+    if (!isGuillotine && !isMinimal) {
+      itemBoxes.forEach(drawItemCornerMarks);
+      return;
     }
+
+    // Mode 2 & 3: Guillotine Cuts or Outer Perimeter -> perimeter marks from un-displaced items + live 4-corner marks on manually moved items
+    const gridBoxes = itemBoxes.filter(b => !b.isMoved);
+    const movedBoxes = itemBoxes.filter(b => b.isMoved);
+
+    if (gridBoxes.length > 0) {
+      const blockMinX = Math.min(...gridBoxes.map(b => b.x1));
+      const blockMaxX = Math.max(...gridBoxes.map(b => b.x2));
+      const blockMinY = Math.min(...gridBoxes.map(b => b.y1));
+      const blockMaxY = Math.max(...gridBoxes.map(b => b.y2));
+
+      const eps = 0.05;
+      const outerBleedLeft = Math.max(0, ...gridBoxes.filter(b => Math.abs(b.x1 - blockMinX) <= eps).map(b => b.bleedLeft));
+      const outerBleedRight = Math.max(0, ...gridBoxes.filter(b => Math.abs(b.x2 - blockMaxX) <= eps).map(b => b.bleedRight));
+      const outerBleedTop = Math.max(0, ...gridBoxes.filter(b => Math.abs(b.y1 - blockMinY) <= eps).map(b => b.bleedTop));
+      const outerBleedBottom = Math.max(0, ...gridBoxes.filter(b => Math.abs(b.y2 - blockMaxY) <= eps).map(b => b.bleedBottom));
+
+      const sortedByY = [...gridBoxes].sort((a, b) => a.y1 - b.y1 || a.x1 - b.x1);
+      const strips = [];
+      for (const box of sortedByY) {
+        const targetStrip = strips.find(st =>
+          Math.min(st.maxY, box.y2) - Math.max(st.minY, box.y1) > 0.2
+        );
+        if (targetStrip) {
+          targetStrip.items.push(box);
+          targetStrip.minY = Math.min(targetStrip.minY, box.y1);
+          targetStrip.maxY = Math.max(targetStrip.maxY, box.y2);
+        } else {
+          strips.push({ minY: box.y1, maxY: box.y2, items: [box] });
+        }
+      }
+      strips.forEach(st => {
+        st.xEdges = dedupeCoords(st.items.flatMap(b => [b.x1, b.x2]), 0.2);
+      });
+
+      const allStripsShareSameX = strips.length <= 1 || strips.every(st =>
+        st.xEdges.length === strips[0].xEdges.length &&
+        st.xEdges.every((vx, i) => Math.abs(vx - strips[0].xEdges[i]) <= 0.2)
+      );
+
+      const effBleedLeft = useBleedOrigin ? outerBleedLeft : 0;
+      const effBleedRight = useBleedOrigin ? outerBleedRight : 0;
+      const effBleedTop = useBleedOrigin ? outerBleedTop : 0;
+      const effBleedBottom = useBleedOrigin ? outerBleedBottom : 0;
+
+      const topStartY = blockMinY - effBleedTop - cropOffset;
+      const bottomStartY = blockMaxY + effBleedBottom + cropOffset;
+      const leftStartX = blockMinX - effBleedLeft - cropOffset;
+      const rightStartX = blockMaxX + effBleedRight + cropOffset;
+
+      const uniqueY = isMinimal
+        ? dedupeCoords([blockMinY, blockMaxY], 0.2)
+        : dedupeCoords(gridBoxes.flatMap(b => [b.y1, b.y2]), 0.2);
+
+      uniqueY.forEach(cutY => {
+        drawStyledTick(leftStartX, cutY, leftStartX - cropLength, cutY);
+        drawStyledTick(rightStartX, cutY, rightStartX + cropLength, cutY);
+      });
+
+      if (isMinimal || allStripsShareSameX) {
+        const uniqueX = isMinimal
+          ? dedupeCoords([blockMinX, blockMaxX], 0.2)
+          : (strips[0]?.xEdges || dedupeCoords([blockMinX, blockMaxX], 0.2));
+
+        uniqueX.forEach(cutX => {
+          drawStyledTick(cutX, topStartY, cutX, topStartY - cropLength);
+          drawStyledTick(cutX, bottomStartY, cutX, bottomStartY + cropLength);
+        });
+      } else {
+        const topRowX = dedupeCoords(strips[0]?.xEdges || [blockMinX, blockMaxX], 0.1);
+        topRowX.forEach(cutX => {
+          drawStyledTick(cutX, topStartY, cutX, topStartY - cropLength);
+        });
+        const botRowX = dedupeCoords(strips[strips.length - 1]?.xEdges || [blockMinX, blockMaxX], 0.1);
+        botRowX.forEach(cutX => {
+          drawStyledTick(cutX, bottomStartY, cutX, bottomStartY + cropLength);
+        });
+        for (let si = 0; si < strips.length; si++) {
+          const st = strips[si];
+          const stX = dedupeCoords(st.xEdges, 0.1);
+          if (si > 0) {
+            const gapAbove = Math.max(0, st.minY - strips[si - 1].maxY);
+            const halfGap = gapAbove * 0.48;
+            if (halfGap >= 0.4) {
+              const tLen = Math.min(cropLength, Math.max(0.4, halfGap - Math.min(cropOffset, halfGap * 0.35)));
+              const tOff = Math.max(0.15, halfGap - tLen);
+              const yStart = st.minY - tOff;
+              stX.forEach(cutX => drawStyledTick(cutX, yStart, cutX, yStart - tLen, 0.25));
+            }
+          }
+          if (si < strips.length - 1) {
+            const gapBelow = Math.max(0, strips[si + 1].minY - st.maxY);
+            const halfGap = gapBelow * 0.48;
+            if (halfGap >= 0.4) {
+              const tLen = Math.min(cropLength, Math.max(0.4, halfGap - Math.min(cropOffset, halfGap * 0.35)));
+              const tOff = Math.max(0.15, halfGap - tLen);
+              const yStart = st.maxY + tOff;
+              stX.forEach(cutX => drawStyledTick(cutX, yStart, cutX, yStart + tLen, 0.25));
+            }
+          }
+        }
+      }
+
+      if (markStyle === 'japanese') {
+        const jpGap = Math.max(1.5, baseBleed || 2);
+        drawSeg(leftStartX, blockMinY - jpGap, leftStartX - cropLength, blockMinY - jpGap);
+        drawSeg(rightStartX, blockMinY - jpGap, rightStartX + cropLength, blockMinY - jpGap);
+        drawSeg(leftStartX, blockMaxY + jpGap, leftStartX - cropLength, blockMaxY + jpGap);
+        drawSeg(rightStartX, blockMaxY + jpGap, rightStartX + cropLength, blockMaxY + jpGap);
+        drawSeg(blockMinX - jpGap, topStartY, blockMinX - jpGap, topStartY - cropLength);
+        drawSeg(blockMaxX + jpGap, topStartY, blockMaxX + jpGap, topStartY - cropLength);
+        drawSeg(blockMinX - jpGap, bottomStartY, blockMinX - jpGap, bottomStartY + cropLength);
+        drawSeg(blockMaxX + jpGap, bottomStartY, blockMaxX + jpGap, bottomStartY + cropLength);
+        drawSeg(leftStartX - cropLength, blockMinY, leftStartX - cropLength, blockMinY - jpGap);
+        drawSeg(rightStartX + cropLength, blockMinY, rightStartX + cropLength, blockMinY - jpGap);
+        drawSeg(leftStartX - cropLength, blockMaxY, leftStartX - cropLength, blockMaxY + jpGap);
+        drawSeg(rightStartX + cropLength, blockMaxY, rightStartX + cropLength, blockMaxY + jpGap);
+      } else if (markStyle === 'target') {
+        const rMm = Math.min(2.2, Math.max(1.2, cropLength * 0.42));
+        const armMm = rMm * 1.5;
+        const midX = (blockMinX + blockMaxX) / 2;
+        const midY = (blockMinY + blockMaxY) / 2;
+        const targets = [
+          { x: midX, y: topStartY - cropLength * 0.5 },
+          { x: midX, y: bottomStartY + cropLength * 0.5 },
+          { x: leftStartX - cropLength * 0.5, y: midY },
+          { x: rightStartX + cropLength * 0.5, y: midY }
+        ];
+        targets.forEach(t => {
+          drawCircleMark(t.x, t.y, rMm);
+          drawSeg(t.x - armMm, t.y, t.x + armMm, t.y);
+          drawSeg(t.x, t.y - armMm, t.x, t.y + armMm);
+        });
+      }
+    }
+
+    // Draw live 4-corner marks directly attached to every manually moved item
+    movedBoxes.forEach(drawItemCornerMarks);
   }, null, 'drawCropMarks');
 };
 window.drawCropMarks = window._authoritativeDrawCropMarks;
@@ -13528,8 +13581,14 @@ window._safeMouseMoveHandler = function(e) {
 
     state.dragInitialSlots.forEach(item => {
       if (!item.slot) return;
+      if (item.slot._origX === undefined) {
+        item.slot._origX = item.startX;
+        item.slot._origY = item.startY;
+      }
       item.slot.x = Math.max(0, Math.min(sheetW - item.slot.width, Math.round((item.startX + deltaX) * 10) / 10));
       item.slot.y = Math.max(0, Math.min(sheetH - item.slot.height, Math.round((item.startY + deltaY) * 10) / 10));
+      item.slot.manualDx = Math.round((item.slot.x - item.slot._origX) * 100) / 100;
+      item.slot.manualDy = Math.round((item.slot.y - item.slot._origY) * 100) / 100;
       // Keep renderedItemHitboxes live during drag
       const hb = (window.renderedItemHitboxes || []).find(b => b.slot === item.slot);
       if (hb) { hb.xMm = item.slot.x; hb.yMm = item.slot.y; }

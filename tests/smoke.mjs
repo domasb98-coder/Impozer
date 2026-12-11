@@ -1753,6 +1753,90 @@ async function run() {
     });
     record('Manual Drag Hit-Testing (First/Mid/Last/Re-drag)', dragHitboxCheck.ok, `items=${dragHitboxCheck.total}, movedMm=[${dragHitboxCheck.first},${dragHitboxCheck.mid},${dragHitboxCheck.last1},${dragHitboxCheck.last2}], panned=${dragHitboxCheck.anyPan}`);
 
+    // 5e14. Crop Marks Follow Manually Moved Items & Remove Ghost Marks for Deleted Slots
+    const liveCropFollowCheck = await page.evaluate(() => {
+      const mmToPt = 72 / 25.4;
+      const chkCrop = document.getElementById('checkCropMarks');
+      const chkGuill = document.getElementById('chkIndividualMarks');
+      const chkMin = document.getElementById('checkMinimalCrops');
+      const prevCrop = chkCrop ? chkCrop.checked : true;
+      const prevGuill = chkGuill ? chkGuill.checked : true;
+      const prevMin = chkMin ? chkMin.checked : false;
+
+      if (chkCrop) chkCrop.checked = true;
+      if (chkMin) chkMin.checked = false;
+      State.cropMarks = true;
+      State.cropLength = 5; State.cropOffset = 2;
+      State.cropOffsetOrigin = 'trim'; State.bleedArtwork = false; State.bleedMm = 0;
+      if (state.marks) { state.marks.length = 5; state.marks.offset = 2; }
+
+      // 2x2 grid: TL(20,20), TR(120,20), BL(20,100), BR(120,100) each 80x50mm
+      // Delete BR (bottom-right) and manually move BL by (dx=+25mm, dy=-15mm) -> (45, 85)
+      const slots = [
+        { id: 1, x: 20, y: 20, width: 80, height: 50, col: 0, row: 0, page: 1, deleted: false },
+        { id: 2, x: 120, y: 20, width: 80, height: 50, col: 1, row: 0, page: 1, deleted: false },
+        { id: 3, x: 45, y: 85, width: 80, height: 50, col: 0, row: 1, page: 1, deleted: false, manualDx: 25, manualDy: -15 },
+        { id: 4, x: 120, y: 100, width: 80, height: 50, col: 1, row: 1, page: 1, deleted: true }
+      ];
+
+      const collectMarks = (guillOn) => {
+        if (chkGuill) chkGuill.checked = guillOn;
+        const cSegs = [];
+        let lx = 0, ly = 0;
+        window.drawCropMarks({
+          save() {}, restore() {}, beginPath() {}, stroke() {}, arc() {},
+          moveTo(x, y) { lx = x; ly = y; },
+          lineTo(x, y) { cSegs.push({ x1: lx, y1: ly, x2: x, y2: y }); lx = x; ly = y; }
+        }, false, null, null, slots);
+
+        const sheetH = Number(State.sheetHeight) || 450;
+        const pSegs = [];
+        window.drawCropMarks(null, true, {
+          drawLine(o) {
+            pSegs.push({
+              x1: o.start.x / mmToPt, y1: sheetH - o.start.y / mmToPt,
+              x2: o.end.x / mmToPt, y2: sheetH - o.end.y / mmToPt
+            });
+          },
+          drawCircle() {}
+        }, PDFLib.rgb, slots);
+
+        // Moved BL is at (45, 85) .. (125, 135): expect corner ticks at x=45, y=85 and x=125, y=135
+        const hasMovedMark = (segs) =>
+          segs.some(s => Math.abs(s.y1 - 85) < 0.2 && Math.abs(s.y2 - 85) < 0.2 && Math.min(s.x1, s.x2) < 44) &&
+          segs.some(s => Math.abs(s.x1 - 45) < 0.2 && Math.abs(s.x2 - 45) < 0.2 && Math.min(s.y1, s.y2) < 84) &&
+          segs.some(s => Math.abs(s.y1 - 135) < 0.2 && Math.abs(s.y2 - 135) < 0.2 && Math.max(s.x1, s.x2) > 126);
+        // Deleted BR was at y2 = 150: must have ZERO ghost ticks at y = 150
+        const hasGhostDeleted = (segs) => segs.some(s => Math.abs(s.y1 - 150) < 0.2 || Math.abs(s.y2 - 150) < 0.2);
+
+        return {
+          parity: cSegs.length === pSegs.length && cSegs.length > 0,
+          cMoved: hasMovedMark(cSegs),
+          pMoved: hasMovedMark(pSegs),
+          noGhost: !hasGhostDeleted(cSegs) && !hasGhostDeleted(pSegs),
+          count: cSegs.length
+        };
+      };
+
+      const resOff = collectMarks(false);
+      const resOn = collectMarks(true);
+
+      // Restore
+      if (chkCrop) chkCrop.checked = prevCrop;
+      if (chkGuill) chkGuill.checked = prevGuill;
+      if (chkMin) chkMin.checked = prevMin;
+      State.bleedArtwork = true; State.bleedMm = 2;
+
+      return {
+        ok: resOff.parity && resOff.cMoved && resOff.pMoved && resOff.noGhost &&
+            resOn.parity && resOn.cMoved && resOn.pMoved && resOn.noGhost,
+        offCount: resOff.count,
+        onCount: resOn.count,
+        noGhost: resOff.noGhost && resOn.noGhost
+      };
+    });
+    record('Live Crop Marks Follow Moved/Deleted Items', liveCropFollowCheck.ok, `guillOff=${liveCropFollowCheck.offCount}, guillOn=${liveCropFollowCheck.onCount}, noGhost=${liveCropFollowCheck.noGhost}`);
+
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
       const tc = document.getElementById('toastContainer');
