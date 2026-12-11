@@ -318,6 +318,8 @@
         <button id="btnLangEn" class="px-2 h-full text-[11px] font-medium transition text-[#999999] hover:text-[#d6d6d6] hover:bg-[#424242] cursor-pointer border-l border-[#424242]">EN</button>
       </div>
 
+      <button id="btnToggleTooltips" type="button" class="w-[24px] h-[24px] flex items-center justify-center rounded-[2px] border text-[11px] font-bold transition cursor-pointer shrink-0 bg-[#2680eb] hover:bg-[#378ef0] text-white border-[#2680eb]" title="Paaiškinimai ĮJ./IŠJ." aria-label="Paaiškinimai ĮJ./IŠJ." aria-pressed="true">?</button>
+
       <button id="btnLayoutToggle" class="layout-toggle-btn h-[24px] flex items-center gap-1 px-2 bg-[#262626] hover:bg-[#424242] text-[#999999] hover:text-[#d6d6d6] border border-[#474747] rounded-[2px] transition text-[11px] font-medium cursor-pointer shrink-0" title="Perjungti tarp PC ir Mobilaus rodinio">
         <svg class="layout-toggle-icon pp-icon w-3 h-3" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
         <span class="layout-toggle-label" id="layoutToggleLabel">PC</span>
@@ -15432,6 +15434,12 @@ setTimeout(() => {
 
   let showTimer = null;
   let activeAnchor = null;
+  const STORAGE_KEY = 'impozer_tooltips_enabled';
+  let tooltipsEnabled = true;
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved === 'false' || saved === '0') tooltipsEnabled = false;
+  } catch (_) {}
 
   const hideTooltip = () => {
     if (showTimer) { clearTimeout(showTimer); showTimer = null; }
@@ -15441,8 +15449,38 @@ setTimeout(() => {
     tipEl.textContent = '';
   };
 
+  const toggleBtn = document.getElementById('btnToggleTooltips');
+  const syncToggleBtnUI = () => {
+    if (typeof State !== 'undefined') State.tooltipsEnabled = tooltipsEnabled;
+    document.body.classList.toggle('tooltips-disabled', !tooltipsEnabled);
+    document.querySelectorAll('.tooltip-hint-badge').forEach(b => {
+      b.style.display = tooltipsEnabled ? '' : 'none';
+    });
+    if (!toggleBtn) return;
+    const isEn = (typeof State !== 'undefined' && State.lang === 'en');
+    const lbl = isEn ? 'Tooltips ON/OFF' : 'Paaiškinimai ĮJ./IŠJ.';
+    toggleBtn.setAttribute('title', lbl);
+    toggleBtn.setAttribute('aria-label', lbl);
+    toggleBtn.setAttribute('aria-pressed', tooltipsEnabled ? 'true' : 'false');
+    toggleBtn.className = tooltipsEnabled
+      ? 'w-[24px] h-[24px] flex items-center justify-center rounded-[2px] border text-[11px] font-bold transition cursor-pointer shrink-0 bg-[#2680eb] hover:bg-[#378ef0] text-white border-[#2680eb]'
+      : 'w-[24px] h-[24px] flex items-center justify-center rounded-[2px] border text-[11px] font-bold transition cursor-pointer shrink-0 bg-[#262626] hover:bg-[#424242] text-[#71717a] hover:text-[#d6d6d6] border-[#474747]';
+  };
+  syncToggleBtnUI();
+
+  if (toggleBtn) {
+    toggleBtn.addEventListener('click', () => {
+      tooltipsEnabled = !tooltipsEnabled;
+      try { localStorage.setItem(STORAGE_KEY, tooltipsEnabled ? 'true' : 'false'); } catch (_) {}
+      if (!tooltipsEnabled) hideTooltip();
+      syncToggleBtnUI();
+    });
+  }
+  document.getElementById('btnLangEn')?.addEventListener('click', () => setTimeout(syncToggleBtnUI, 0));
+  document.getElementById('btnLangLt')?.addEventListener('click', () => setTimeout(syncToggleBtnUI, 0));
+
   const positionAndShow = (anchor) => {
-    if (!anchor || !document.body.contains(anchor)) return;
+    if (!tooltipsEnabled || !anchor || !document.body.contains(anchor)) { hideTooltip(); return; }
     const isEn = (typeof State !== 'undefined' && State.lang === 'en');
     const txt = (isEn ? anchor.getAttribute('data-tip-en') : anchor.getAttribute('data-tip-lt'))
       || anchor.getAttribute('data-tip-en')
@@ -15491,6 +15529,7 @@ setTimeout(() => {
   };
 
   const scheduleShow = (anchor) => {
+    if (!tooltipsEnabled) { hideTooltip(); return; }
     if (anchor === activeAnchor && tipEl.style.display === 'block') return;
     if (showTimer) { clearTimeout(showTimer); showTimer = null; }
     activeAnchor = anchor;

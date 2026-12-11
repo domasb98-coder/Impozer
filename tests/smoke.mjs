@@ -1885,12 +1885,34 @@ async function run() {
       }
 
       const hiddenAfterOut = tip.style.display === 'none';
+
+      // Verify top-bar '?' toggle OFF suppresses tooltips & persists to localStorage, then ON restores them
+      const toggleBtn = document.getElementById('btnToggleTooltips');
+      const autoFitEl = document.getElementById('btnAutoFitMax');
+      document.getElementById('tabLayout')?.click();
+      let toggleOffWorks = false, toggleOnWorks = false;
+      if (toggleBtn && autoFitEl) {
+        toggleBtn.click(); // turn OFF
+        const savedOff = localStorage.getItem('impozer_tooltips_enabled');
+        autoFitEl.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+        await wait(160);
+        toggleOffWorks = (toggleBtn.getAttribute('aria-pressed') === 'false' && savedOff === 'false' && tip.style.display === 'none');
+        autoFitEl.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }));
+
+        toggleBtn.click(); // turn back ON
+        const savedOn = localStorage.getItem('impozer_tooltips_enabled');
+        autoFitEl.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+        await wait(160);
+        toggleOnWorks = (toggleBtn.getAttribute('aria-pressed') === 'true' && savedOn === 'true' && tip.style.display === 'block' && tip.textContent.trim().length > 10);
+        autoFitEl.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }));
+      }
+
       document.getElementById('tabLayout')?.click();
       State.lang = prevLang;
 
-      return { ok: allOk && hiddenAfterOut, hiddenAfterOut, samples: samples.join(', ') };
+      return { ok: allOk && hiddenAfterOut && toggleOffWorks && toggleOnWorks, hiddenAfterOut, toggleOffWorks, toggleOnWorks, samples: samples.join(', ') };
     });
-    record('Bilingual Hover Tooltips (EN/LT & Clamp)', tooltipCheck.ok, `hiddenAfterOut=${tooltipCheck.hiddenAfterOut} (${tooltipCheck.samples})`);
+    record('Bilingual Hover Tooltips (EN/LT, Clamp & Toggle)', tooltipCheck.ok, `hiddenAfterOut=${tooltipCheck.hiddenAfterOut}, off=${tooltipCheck.toggleOffWorks}, on=${tooltipCheck.toggleOnWorks} (${tooltipCheck.samples})`);
 
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
