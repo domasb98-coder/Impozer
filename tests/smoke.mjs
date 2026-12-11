@@ -1955,6 +1955,24 @@ async function run() {
     });
     record('Bilingual Hover Tooltips (EN/LT, Clamp & Toggle)', tooltipCheck.ok, `hiddenAfterOut=${tooltipCheck.hiddenAfterOut}, off=${tooltipCheck.toggleOffWorks}, on=${tooltipCheck.toggleOnWorks} (${tooltipCheck.samples})`);
 
+    // 5e16. Layout Tab Fits Without Vertical Scrolling (1280x820 CEP & 1920x1080 desktop)
+    const origViewport = page.viewportSize();
+    await page.setViewportSize({ width: 1280, height: 820 });
+    const layoutFit820 = await page.evaluate(() => {
+      document.getElementById('tabLayout')?.click();
+      const sc = document.getElementById('inspectorScrollContainer');
+      if (!sc) return { ok: false, scrollH: 0, clientH: 0 };
+      return { ok: sc.scrollHeight <= sc.clientHeight + 1, scrollH: sc.scrollHeight, clientH: sc.clientHeight };
+    });
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    const layoutFit1080 = await page.evaluate(() => {
+      const sc = document.getElementById('inspectorScrollContainer');
+      if (!sc) return { ok: false, scrollH: 0, clientH: 0 };
+      return { ok: sc.scrollHeight <= sc.clientHeight + 1, scrollH: sc.scrollHeight, clientH: sc.clientHeight };
+    });
+    if (origViewport) await page.setViewportSize(origViewport);
+    record('Layout Tab Zero Vertical Overflow', layoutFit820.ok && layoutFit1080.ok, `1280x820=${layoutFit820.scrollH}/${layoutFit820.clientH}px, 1920x1080=${layoutFit1080.scrollH}/${layoutFit1080.clientH}px`);
+
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
       const tc = document.getElementById('toastContainer');

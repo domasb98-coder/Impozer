@@ -221,6 +221,27 @@
       margin-bottom: 2px;
       line-height: 1.2;
     }
+    /* Compact vertical rhythm for Layout tab so all controls fit without scrolling on 1080p / CEP 1280x820 */
+    #tabPanelLayout .pp-section {
+      padding: 4px 8px !important;
+    }
+    #tabPanelLayout .pp-section > :not([hidden]) ~ :not([hidden]) {
+      margin-top: 3px !important;
+    }
+    #tabPanelLayout .pp-section-title {
+      line-height: 1.15;
+    }
+    #tabPanelLayout .pp-field-label {
+      margin-bottom: 1px;
+      line-height: 1.1;
+    }
+    #tabPanelLayout select,
+    #tabPanelLayout input[type="number"] {
+      height: 22px !important;
+    }
+    #tabPanelLayout .grid {
+      row-gap: 3px;
+    }
     .pp-icon {
       width: 13px;
       height: 13px;
@@ -983,13 +1004,13 @@
   </script>
 
       <!-- 2. INSPECTOR SECTIONS (Tabbed: Layout | Marks | Cut) -->
-      <div class="grid grid-cols-1 gap-0 overflow-y-auto custom-scrollbar flex-1 content-start bg-[#2b2d30] pb-2">
+      <div id="inspectorScrollContainer" class="grid grid-cols-1 gap-0 overflow-y-auto custom-scrollbar flex-1 content-start bg-[#2b2d30] pb-1">
 
         <!-- TAB 1: LAYOUT (Active by default) -->
         <div id="tabPanelLayout" class="flex flex-col">
 
           <!-- Compact 1-row Presets Bar -->
-          <div class="px-3 py-2 border-b border-white/[0.06] bg-[#2b2d30] shrink-0">
+          <div class="px-2.5 py-1 border-b border-white/[0.06] bg-[#2b2d30] shrink-0">
             <div class="flex items-center gap-1">
               <svg class="fa-bookmark pp-icon w-3.5 h-3.5 text-[#9ca3af] shrink-0" viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
               <select id="selectPreset" class="flex-1 min-w-0 h-[26px] bg-[#1e1f22] rounded-[5px] px-2 text-[11px] text-[#e4e4e7] cursor-pointer focus:outline-none">
@@ -1074,9 +1095,9 @@
               <button id="btnSaveCustomSize" class="h-[22px] px-1.5 text-[11px] text-[#9ca3af] hover:text-[#e4e4e7] hover:bg-white/[0.07] rounded-[5px] transition cursor-pointer">+ Naujas dydis</button>
             </div>
 
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid grid-cols-2 gap-1.5">
               <div class="col-span-2">
-                <select id="selectSheetPreset" class="w-full h-[28px] bg-[#1e1f22] rounded-[6px] px-2.5 text-[12px] text-[#e4e4e7] cursor-pointer">
+                <select id="selectSheetPreset" class="w-full h-[24px] bg-[#1e1f22] rounded-[6px] px-2 text-[11px] text-[#e4e4e7] cursor-pointer">
                   <option value="SRA3">SRA3 (320 × 450 mm)</option>
                   <option value="A3">A3 (297 × 420 mm)</option>
                   <option value="330x480">SRA3+ (330 × 480 mm)</option>
@@ -1092,7 +1113,7 @@
                   <span class="pp-field-label">Plotis:</span>
                   <input type="number" id="inputSheetWidth" data-alias="sheetWidth" value="320" min="50" max="3000" class="w-full px-2 text-[11px] font-mono">
                 </div>
-                <button id="btnSwapSheetOrientation" type="button" class="h-[28px] w-[28px] shrink-0 flex items-center justify-center bg-[#1e1f22] hover:bg-white/[0.08] text-[#e4e4e7] rounded-[6px] text-[12px] transition cursor-pointer" title="Sukeisti lanko plotį ir aukštį (⇄)">⇄</button>
+                <button id="btnSwapSheetOrientation" type="button" class="h-[24px] w-[26px] shrink-0 flex items-center justify-center bg-[#1e1f22] hover:bg-white/[0.08] text-[#e4e4e7] rounded-[5px] text-[12px] transition cursor-pointer" title="Sukeisti lanko plotį ir aukštį (⇄)">⇄</button>
                 <div class="unit-mm flex-1">
                   <span class="pp-field-label">Aukštis:</span>
                   <input type="number" id="inputSheetHeight" data-alias="sheetHeight" value="450" min="50" max="3000" class="w-full px-2 text-[11px] font-mono">
@@ -1100,17 +1121,17 @@
               </div>
             </div>
 
-            <div class="flex items-center justify-between gap-2 pt-0.5">
+            <div class="flex items-center justify-between gap-2">
               <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-[#e4e4e7]">
                 <input type="checkbox" id="checkMatchSheetToFile" checked class="rounded-[4px]">
                 <span id="lblMatchSheetToFile" data-i18n="match_sheet_to_file">Lankas pagal failą</span>
               </label>
-              <button id="btnFitSheetToFile" type="button" data-i18n="fit_to_file" class="h-[24px] px-2 bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] rounded-[5px] text-[10px] font-medium transition cursor-pointer whitespace-nowrap">Pagal failą</button>
+              <button id="btnFitSheetToFile" type="button" data-i18n="fit_to_file" class="h-[22px] px-2 bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] rounded-[5px] text-[11px] font-medium transition cursor-pointer whitespace-nowrap">Pagal failą</button>
             </div>
 
-            <div>
-              <span class="pp-field-label">Spaudos būdas:</span>
-              <select id="selectPrintStyle" class="w-full h-[28px] bg-[#1e1f22] rounded-[6px] px-2.5 text-[12px] text-[#e4e4e7] cursor-pointer">
+            <div class="flex items-center gap-1.5">
+              <span class="pp-field-label shrink-0 mb-0 whitespace-nowrap">Spaudos būdas:</span>
+              <select id="selectPrintStyle" class="flex-1 min-w-0 h-[24px] bg-[#1e1f22] rounded-[6px] px-2 text-[11px] text-[#e4e4e7] cursor-pointer">
                 <option value="sheetwise">Dvipusė (Sheetwise P/N)</option>
                 <option value="workandturn">Apvertimas (Work & Turn)</option>
                 <option value="single">Vienpusė (Single-sided 4+0)</option>
@@ -1140,7 +1161,7 @@
                 <span class="pp-field-label">Plotis:</span>
                 <input type="number" id="inputPageWidth" data-alias="productWidth" value="148" min="10" max="2000" class="w-full px-2 text-[11px] font-mono">
               </div>
-              <button id="btnLockProductAspect" type="button" class="h-[28px] w-[28px] shrink-0 flex items-center justify-center bg-[#2680eb] hover:bg-[#378ef0] text-white rounded-[6px] text-[12px] transition cursor-pointer" title="Lock/Unlock Product Aspect Ratio">🔒</button>
+              <button id="btnLockProductAspect" type="button" class="h-[24px] w-[26px] shrink-0 flex items-center justify-center bg-[#2680eb] hover:bg-[#378ef0] text-white rounded-[5px] text-[11px] transition cursor-pointer" title="Lock/Unlock Product Aspect Ratio">🔒</button>
               <div class="unit-mm flex-1">
                 <span class="pp-field-label">Aukštis:</span>
                 <input type="number" id="inputPageHeight" data-alias="productHeight" value="210" min="10" max="2000" class="w-full px-2 text-[11px] font-mono">
@@ -1148,13 +1169,13 @@
             </div>
 
             <div class="grid grid-cols-7 gap-1 text-[10px] font-mono">
-              <button type="button" id="btnSizeOriginal" class="h-[24px] px-1 bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] rounded-[5px] font-medium transition cursor-pointer truncate" title="Nustatyti originalų įkelto PDF puslapio dydį">Orig</button>
-              <button type="button" class="quick-page-size h-[24px] px-0.5 rounded-[5px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] transition cursor-pointer text-center" data-w="90" data-h="50">90×50</button>
-              <button type="button" class="quick-page-size h-[24px] px-0.5 rounded-[5px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] transition cursor-pointer text-center" data-w="85" data-h="55">85×55</button>
-              <button type="button" class="quick-page-size h-[24px] px-0.5 rounded-[5px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] transition cursor-pointer text-center" data-w="105" data-h="148">A6</button>
-              <button type="button" class="quick-page-size h-[24px] px-0.5 rounded-[5px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] transition cursor-pointer text-center" data-w="148" data-h="210">A5</button>
-              <button type="button" class="quick-page-size h-[24px] px-0.5 rounded-[5px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] transition cursor-pointer text-center" data-w="210" data-h="297">A4</button>
-              <button type="button" class="quick-page-size h-[24px] px-0.5 rounded-[5px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] transition cursor-pointer text-center" data-w="99" data-h="210">DL</button>
+              <button type="button" id="btnSizeOriginal" class="h-[22px] px-1 bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] rounded-[5px] font-medium transition cursor-pointer truncate" title="Nustatyti originalų įkelto PDF puslapio dydį">Orig</button>
+              <button type="button" class="quick-page-size h-[22px] px-0.5 rounded-[5px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] transition cursor-pointer text-center" data-w="90" data-h="50">90×50</button>
+              <button type="button" class="quick-page-size h-[22px] px-0.5 rounded-[5px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] transition cursor-pointer text-center" data-w="85" data-h="55">85×55</button>
+              <button type="button" class="quick-page-size h-[22px] px-0.5 rounded-[5px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] transition cursor-pointer text-center" data-w="105" data-h="148">A6</button>
+              <button type="button" class="quick-page-size h-[22px] px-0.5 rounded-[5px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] transition cursor-pointer text-center" data-w="148" data-h="210">A5</button>
+              <button type="button" class="quick-page-size h-[22px] px-0.5 rounded-[5px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] transition cursor-pointer text-center" data-w="210" data-h="297">A4</button>
+              <button type="button" class="quick-page-size h-[22px] px-0.5 rounded-[5px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] transition cursor-pointer text-center" data-w="99" data-h="210">DL</button>
             </div>
           </div>
 
@@ -1172,14 +1193,14 @@
             </div>
 
             <div>
-              <button id="btnAutoFitMax" type="button" class="w-full h-[30px] px-3 rounded-[6px] bg-[#d97706] hover:bg-[#b45309] text-white border border-[#f59e0b]/40 font-semibold text-[11px] shadow-sm transition flex items-center justify-center gap-1.5 cursor-pointer">
+              <button id="btnAutoFitMax" type="button" class="w-full h-[28px] px-3 rounded-[6px] bg-[#d97706] hover:bg-[#b45309] text-white border border-[#f59e0b]/40 font-semibold text-[11px] shadow-sm transition flex items-center justify-center gap-1.5 cursor-pointer">
                 <svg class="pp-icon w-3.5 h-3.5 text-white" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
                 <span>Auto-Fit Max</span>
               </button>
               <button id="btnAutoFit" type="button" class="hidden px-2 py-1 text-[11px]"></button>
             </div>
 
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid grid-cols-2 gap-1.5">
               <div>
                 <span class="pp-field-label truncate">Stulpeliai (X):</span>
                 <input type="number" id="inputCols" data-alias="gridCols" value="1" min="1" max="50" class="w-full px-2 text-[11px] font-mono">
@@ -1208,7 +1229,7 @@
                 <span>Centruoti</span>
               </label>
             </div>
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid grid-cols-2 gap-1.5">
               <div class="unit-mm">
                 <span class="pp-field-label truncate">Griebtuvas / Viršus:</span>
                 <input type="number" id="inputMarginTop" name="gripper" data-alias="marginGripper" value="5" placeholder="5" min="0" max="100" class="w-full px-2 text-[11px] font-mono">
@@ -1247,71 +1268,62 @@
               </button>
             </div>
 
-            <div>
-              <div class="flex items-center justify-between mb-1">
-                <span class="text-[11px] text-[#9ca3af]">Bendra užlaida:</span>
-                <span id="bleedDisplayBadge" class="text-[11px] font-mono text-[#e4e4e7]">2.0 mm</span>
+            <div class="flex items-center gap-1.5">
+              <span class="hidden" id="bleedDisplayBadge">2.0 mm</span>
+              <div class="unit-mm w-16 shrink-0">
+                <input type="number" id="inputBleed" value="2" min="0" max="30" step="0.5" class="w-full px-2 text-[11px] font-mono">
               </div>
-              <div class="flex items-center gap-1.5">
-                <div class="unit-mm w-16 shrink-0">
-                  <input type="number" id="inputBleed" value="2" min="0" max="30" step="0.5" class="w-full px-2 text-[11px] font-mono">
-                </div>
-                <div class="grid grid-cols-4 gap-1 font-mono flex-1">
-                  <button type="button" class="quick-bleed-btn h-[28px] px-1 text-[11px] rounded-[6px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] transition cursor-pointer" data-bleed="0">0</button>
-                  <button type="button" class="quick-bleed-btn h-[28px] px-1 text-[11px] rounded-[6px] bg-[#2f7cf6] text-white font-semibold transition cursor-pointer" data-bleed="2">2</button>
-                  <button type="button" class="quick-bleed-btn h-[28px] px-1 text-[11px] rounded-[6px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] transition cursor-pointer" data-bleed="3">3</button>
-                  <button type="button" class="quick-bleed-btn h-[28px] px-1 text-[11px] rounded-[6px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] transition cursor-pointer" data-bleed="5">5</button>
-                </div>
+              <div class="grid grid-cols-4 gap-1 font-mono flex-1">
+                <button type="button" class="quick-bleed-btn h-[24px] px-1 text-[11px] rounded-[5px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] transition cursor-pointer" data-bleed="0">0</button>
+                <button type="button" class="quick-bleed-btn h-[24px] px-1 text-[11px] rounded-[5px] bg-[#2f7cf6] text-white font-semibold transition cursor-pointer" data-bleed="2">2</button>
+                <button type="button" class="quick-bleed-btn h-[24px] px-1 text-[11px] rounded-[5px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] transition cursor-pointer" data-bleed="3">3</button>
+                <button type="button" class="quick-bleed-btn h-[24px] px-1 text-[11px] rounded-[5px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] transition cursor-pointer" data-bleed="5">5</button>
               </div>
             </div>
 
-            <div class="space-y-2 pt-1.5 border-t border-white/[0.06] text-[11px]">
-              <div class="grid grid-cols-2 gap-1.5">
-                <label class="flex items-center gap-1.5 cursor-pointer">
-                  <input type="checkbox" id="checkBleedBox" checked class="rounded-[4px]">
+            <div class="space-y-1 pt-1 border-t border-white/[0.06] text-[11px]">
+              <div class="grid grid-cols-2 gap-x-1.5 gap-y-1">
+                <label class="flex items-center gap-1.5 cursor-pointer min-w-0">
+                  <input type="checkbox" id="checkBleedBox" checked class="rounded-[4px] shrink-0">
                   <span class="text-[#e4e4e7] truncate">Rodyti Bleed Box</span>
                 </label>
-                <label class="flex items-center gap-1.5 cursor-pointer">
-                  <input type="checkbox" id="checkBleedArtwork" checked class="rounded-[4px]">
+                <label class="flex items-center gap-1.5 cursor-pointer min-w-0">
+                  <input type="checkbox" id="checkBleedArtwork" checked class="rounded-[4px] shrink-0">
                   <span class="text-[#e4e4e7] truncate">Užlaidų išliejimas</span>
                 </label>
-                <label class="flex items-center gap-1.5 cursor-pointer" title="Užlaidos nepersidengia, jei tarpas tarp gaminių yra mažas">
-                  <input type="checkbox" id="checkClipBleed" checked class="rounded-[4px]">
+                <label class="flex items-center gap-1.5 cursor-pointer min-w-0" title="Užlaidos nepersidengia, jei tarpas tarp gaminių yra mažas">
+                  <input type="checkbox" id="checkClipBleed" checked class="rounded-[4px] shrink-0">
                   <span class="text-[#9ca3af] truncate">Riboti 50% tarpo</span>
                 </label>
-                <label class="flex items-center gap-1.5 cursor-pointer" title="Knygelės vidinėje pusėje ties nugarėle užlaida nustatoma į 0 mm">
-                  <input type="checkbox" id="checkZeroSpineBleed" checked class="rounded-[4px]">
+                <label class="flex items-center gap-1.5 cursor-pointer min-w-0" title="Knygelės vidinėje pusėje ties nugarėle užlaida nustatoma į 0 mm">
+                  <input type="checkbox" id="checkZeroSpineBleed" checked class="rounded-[4px] shrink-0">
                   <span class="text-[#9ca3af] truncate">0mm nugarėlėje</span>
                 </label>
+                <label class="flex items-center gap-1.5 cursor-pointer text-[#e4e4e7] text-[11px] min-w-0">
+                  <input type="checkbox" id="checkAutoBleed" checked class="rounded-[4px] shrink-0">
+                  <span id="lblAutoBleed" class="truncate">Auto-užlaida</span>
+                </label>
+                <label class="flex items-center gap-1.5 cursor-pointer text-[#9ca3af] hover:text-[#e4e4e7] text-[11px] min-w-0">
+                  <input type="checkbox" id="checkAsymmetricBleed" class="rounded-[4px] shrink-0">
+                  <span class="truncate">Asim. (V/A/K/D)</span>
+                </label>
               </div>
-
-              <div class="pt-0.5 space-y-1.5">
-                <label class="flex items-center gap-1.5 cursor-pointer text-[#e4e4e7] text-[11px]">
-                  <input type="checkbox" id="checkAutoBleed" checked class="rounded-[4px]">
-                  <span id="lblAutoBleed">Auto-užlaida (atspindėti kraštus)</span>
-                </label>
-                <label class="flex items-center gap-1.5 cursor-pointer text-[#9ca3af] hover:text-[#e4e4e7] text-[11px]">
-                  <input type="checkbox" id="checkAsymmetricBleed" class="rounded-[4px]">
-                  <span>Asimetrinės užlaidos (V/A/K/D)</span>
-                </label>
-                
-                <div id="asymmetricBleedContainer" class="grid grid-cols-2 gap-2 pt-1.5 hidden">
-                  <div class="unit-mm">
-                    <span class="pp-field-label font-mono">Viršus:</span>
-                    <input type="number" id="inputBleedTop" value="2" min="0" max="30" step="0.5" class="w-full px-1.5 text-[11px] font-mono">
-                  </div>
-                  <div class="unit-mm">
-                    <span class="pp-field-label font-mono">Apačia:</span>
-                    <input type="number" id="inputBleedBottom" value="2" min="0" max="30" step="0.5" class="w-full px-1.5 text-[11px] font-mono">
-                  </div>
-                  <div class="unit-mm">
-                    <span class="pp-field-label font-mono">Kairė/Vid.:</span>
-                    <input type="number" id="inputBleedLeft" value="2" min="0" max="30" step="0.5" class="w-full px-1.5 text-[11px] font-mono">
-                  </div>
-                  <div class="unit-mm">
-                    <span class="pp-field-label font-mono">Dešinė/Išor.:</span>
-                    <input type="number" id="inputBleedRight" value="2" min="0" max="30" step="0.5" class="w-full px-1.5 text-[11px] font-mono">
-                  </div>
+              <div id="asymmetricBleedContainer" class="grid grid-cols-2 gap-1.5 pt-1 hidden">
+                <div class="unit-mm">
+                  <span class="pp-field-label font-mono">Viršus:</span>
+                  <input type="number" id="inputBleedTop" value="2" min="0" max="30" step="0.5" class="w-full px-1.5 text-[11px] font-mono">
+                </div>
+                <div class="unit-mm">
+                  <span class="pp-field-label font-mono">Apačia:</span>
+                  <input type="number" id="inputBleedBottom" value="2" min="0" max="30" step="0.5" class="w-full px-1.5 text-[11px] font-mono">
+                </div>
+                <div class="unit-mm">
+                  <span class="pp-field-label font-mono">Kairė/Vid.:</span>
+                  <input type="number" id="inputBleedLeft" value="2" min="0" max="30" step="0.5" class="w-full px-1.5 text-[11px] font-mono">
+                </div>
+                <div class="unit-mm">
+                  <span class="pp-field-label font-mono">Dešinė/Išor.:</span>
+                  <input type="number" id="inputBleedRight" value="2" min="0" max="30" step="0.5" class="w-full px-1.5 text-[11px] font-mono">
                 </div>
               </div>
             </div>
@@ -2925,7 +2937,7 @@ function applyUiTranslations(lang) {
   const zeroSpineSpan = document.querySelector('#checkZeroSpineBleed')?.nextElementSibling;
   if (zeroSpineSpan) zeroSpineSpan.textContent = tr.zero_at_spine;
   const asymmSpan = document.querySelector('#checkAsymmetricBleed')?.nextElementSibling;
-  if (asymmSpan) asymmSpan.textContent = tr.separate_asym;
+  if (asymmSpan) asymmSpan.textContent = isEn ? 'Asym. (T/B/L/R)' : 'Asim. (V/A/K/D)';
   const asymmBox = document.getElementById('asymmetricBleedContainer');
   if (asymmBox) {
     const labels = asymmBox.querySelectorAll('span');
@@ -3000,7 +3012,7 @@ function applyUiTranslations(lang) {
   const btnFitSheet = document.getElementById('btnFitSheetToFile');
   if (btnFitSheet) btnFitSheet.textContent = isEn ? 'Fit to File' : 'Pagal failą';
   const lblAutoBleed = document.getElementById('lblAutoBleed');
-  if (lblAutoBleed) lblAutoBleed.textContent = isEn ? 'Auto-Bleed (Mirror / Extend)' : 'Auto-užlaida (atspindėti kraštus)';
+  if (lblAutoBleed) lblAutoBleed.textContent = isEn ? 'Auto-Bleed' : 'Auto-užlaida';
 
   const inputCropL = document.getElementById('inputCropLength');
   const cropLLabel = inputCropL?.closest('.unit-mm')?.parentElement?.previousElementSibling;
@@ -8261,7 +8273,7 @@ function selectSlot(slot) {
   const sizeLabel = document.getElementById('selectedPageSizeLabel');
   if (sizeLabel) {
     sizeLabel.textContent = state.lang === 'en' ? `Selected P.${slot.page} size` : `Pasirinktas P.${slot.page} dydis`;
-    sizeLabel.classList.remove('hidden');
+    sizeLabel.classList.add('hidden');
   }
   const aspectBadge = document.getElementById('productAspectBadge');
   if (aspectBadge && slot.width != null && slot.height != null) {
