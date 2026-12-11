@@ -2113,6 +2113,49 @@ async function run() {
     });
     record('Sidebar Dropdowns Single-Line Truncation', selectTruncCheck.ok, `checked=${selectTruncCheck.checked}, bad=${selectTruncCheck.bad || 'none'}`);
 
+    // 5e20. Crop Modal Live WxH Readout, Target Size Inputs & Apply
+    const cropModalCheck = await page.evaluate(async () => {
+      const mmToPt = 72 / 25.4;
+      const doc = await PDFLib.PDFDocument.create();
+      const pg = doc.addPage([120 * mmToPt, 80 * mmToPt]);
+      pg.drawRectangle({ x: 10 * mmToPt, y: 10 * mmToPt, width: 100 * mmToPt, height: 60 * mmToPt, color: PDFLib.rgb(0.3, 0.6, 0.4) });
+      const file = new File([await doc.save()], '12_crop_modal_test.pdf', { type: 'application/pdf' });
+      await window.handleFileUpload([file]);
+      window.openImportCropModal(0);
+      await new Promise(r => setTimeout(r, 120));
+
+      const modal = document.getElementById('importCropModal');
+      const badge = document.getElementById('cropLiveSizeBadge');
+      const elW = document.getElementById('cropResultW');
+      const elH = document.getElementById('cropResultH');
+      const elLeft = document.getElementById('cropMarginLeft');
+      const btnLock = document.getElementById('btnLockCropAspect');
+      const btnApply = document.getElementById('btnApplyImportCrop');
+
+      const initOk = Boolean(modal && !modal.classList.contains('hidden')) &&
+        Math.abs(Number(elW?.value) - 120) < 0.5 && Math.abs(Number(elH?.value) - 80) < 0.5 &&
+        Boolean(badge?.textContent.includes('120.0 × 80.0 mm'));
+
+      // Adjust left margin by 10mm -> live width becomes 110mm
+      if (elLeft) { elLeft.value = '10'; elLeft.dispatchEvent(new Event('input', { bubbles: true })); }
+      const marginOk = Math.abs(Number(elW?.value) - 110) < 0.5 && Boolean(badge?.textContent.includes('110.0 × 80.0 mm'));
+
+      // Lock aspect (110:80) and set target width to 88mm -> height scales proportionally to 64mm
+      btnLock?.click();
+      if (elW) { elW.value = '88'; elW.dispatchEvent(new Event('input', { bubbles: true })); elW.dispatchEvent(new Event('change', { bubbles: true })); }
+      const targetOk = Math.abs(Number(elW?.value) - 88) < 0.5 && Math.abs(Number(elH?.value) - 64) < 0.5 &&
+        Boolean(badge?.textContent.includes('88.0 × 64.0 mm'));
+
+      // Apply & verify Layout tab Product Size + badge updated
+      btnApply?.click();
+      const appliedOk = Boolean(modal?.classList.contains('hidden')) &&
+        Math.abs(Number(State.sourcePageWidth) - 88) < 0.5 && Math.abs(Number(State.sourcePageHeight) - 64) < 0.5 &&
+        Boolean(document.getElementById('productAspectBadge')?.textContent.includes('88×64'));
+
+      return { ok: initOk && marginOk && targetOk && appliedOk, initOk, marginOk, targetOk, appliedOk };
+    });
+    record('Crop Modal Live WxH Controls & Apply', cropModalCheck.ok, `init=${cropModalCheck.initOk}, margin=${cropModalCheck.marginOk}, target=${cropModalCheck.targetOk}, applied=${cropModalCheck.appliedOk}`);
+
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
       const tc = document.getElementById('toastContainer');

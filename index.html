@@ -561,6 +561,7 @@
 
   const elW = document.getElementById('cropResultW');
   const elH = document.getElementById('cropResultH');
+  const elLiveBadge = document.getElementById('cropLiveSizeBadge');
   const elTop = document.getElementById('cropMarginTop');
   const elRight = document.getElementById('cropMarginRight');
   const elBottom = document.getElementById('cropMarginBottom');
@@ -631,15 +632,16 @@
     });
   }
 
-  function syncInputs() {
+  function syncInputs(skipEl = null) {
     const rw = Math.max(5, Math.round((baseW_mm - cropM.left - cropM.right) * 10) / 10);
     const rh = Math.max(5, Math.round((baseH_mm - cropM.top - cropM.bottom) * 10) / 10);
-    if (elW) elW.value = rw;
-    if (elH) elH.value = rh;
-    if (elTop) elTop.value = Math.round(cropM.top * 10) / 10;
-    if (elRight) elRight.value = Math.round(cropM.right * 10) / 10;
-    if (elBottom) elBottom.value = Math.round(cropM.bottom * 10) / 10;
-    if (elLeft) elLeft.value = Math.round(cropM.left * 10) / 10;
+    if (elW && skipEl !== elW) elW.value = rw;
+    if (elH && skipEl !== elH) elH.value = rh;
+    if (elLiveBadge) elLiveBadge.textContent = `${rw.toFixed(1)} × ${rh.toFixed(1)} mm`;
+    if (elTop && skipEl !== elTop) elTop.value = Math.round(cropM.top * 10) / 10;
+    if (elRight && skipEl !== elRight) elRight.value = Math.round(cropM.right * 10) / 10;
+    if (elBottom && skipEl !== elBottom) elBottom.value = Math.round(cropM.bottom * 10) / 10;
+    if (elLeft && skipEl !== elLeft) elLeft.value = Math.round(cropM.left * 10) / 10;
   }
 
   function clampMargins() {
@@ -831,9 +833,10 @@
         cropM.bottom = Math.max(0, baseH_mm - cropM.top - valH);
       }
       clampMargins();
-      syncInputs();
+      syncInputs(elW);
       drawCropOverlay();
     });
+    elW.addEventListener('change', () => { syncInputs(); drawCropOverlay(); });
   }
   if (elH) {
     elH.addEventListener('input', () => {
@@ -844,9 +847,10 @@
         cropM.right = Math.max(0, baseW_mm - cropM.left - valW);
       }
       clampMargins();
-      syncInputs();
+      syncInputs(elH);
       drawCropOverlay();
     });
+    elH.addEventListener('change', () => { syncInputs(); drawCropOverlay(); });
   }
 
   [elTop, elRight, elBottom, elLeft].forEach(inp => {
@@ -977,6 +981,8 @@
       State.originalPageHeight = first.heightMm;
       if (UI.inputPageWidth) UI.inputPageWidth.value = first.widthMm;
       if (UI.inputPageHeight) UI.inputPageHeight.value = first.heightMm;
+      const aspectBadge = UI.productAspectBadge || document.getElementById('productAspectBadge');
+      if (aspectBadge) aspectBadge.textContent = `${+first.widthMm.toFixed(1)}×${+first.heightMm.toFixed(1)}`;
       if (typeof window.refreshProductRefRatio === 'function') {
         window.refreshProductRefRatio(first.widthMm, first.heightMm);
       }
@@ -1762,6 +1768,7 @@
         <div class="flex items-center gap-2">
           <svg class="pp-icon w-4 h-4 text-[#2680eb]" viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>
           <h3 class="text-[13px] font-semibold text-[#e4e4e7]">Import Preview &amp; Crop</h3>
+          <span id="cropLiveSizeBadge" class="px-2 py-0.5 rounded-[4px] bg-[#2680eb]/20 text-[#60a5fa] border border-[#2680eb]/30 text-[11px] font-mono font-semibold whitespace-nowrap">148.0 × 210.0 mm</span>
         </div>
         <div class="flex items-center gap-2">
           <div class="flex items-center bg-[#1e1f22] rounded-[4px] h-[26px] px-1">
@@ -14673,6 +14680,7 @@ setTimeout(() => {
 
   const elW = document.getElementById('cropResultW');
   const elH = document.getElementById('cropResultH');
+  const elLiveBadge = document.getElementById('cropLiveSizeBadge');
   const elTop = document.getElementById('cropMarginTop');
   const elRight = document.getElementById('cropMarginRight');
   const elBottom = document.getElementById('cropMarginBottom');
@@ -14743,15 +14751,16 @@ setTimeout(() => {
     });
   }
 
-  function syncInputs() {
+  function syncInputs(skipEl = null) {
     const rw = Math.max(5, Math.round((baseW_mm - cropM.left - cropM.right) * 10) / 10);
     const rh = Math.max(5, Math.round((baseH_mm - cropM.top - cropM.bottom) * 10) / 10);
-    if (elW) elW.value = rw;
-    if (elH) elH.value = rh;
-    if (elTop) elTop.value = Math.round(cropM.top * 10) / 10;
-    if (elRight) elRight.value = Math.round(cropM.right * 10) / 10;
-    if (elBottom) elBottom.value = Math.round(cropM.bottom * 10) / 10;
-    if (elLeft) elLeft.value = Math.round(cropM.left * 10) / 10;
+    if (elW && skipEl !== elW) elW.value = rw;
+    if (elH && skipEl !== elH) elH.value = rh;
+    if (elLiveBadge) elLiveBadge.textContent = `${rw.toFixed(1)} × ${rh.toFixed(1)} mm`;
+    if (elTop && skipEl !== elTop) elTop.value = Math.round(cropM.top * 10) / 10;
+    if (elRight && skipEl !== elRight) elRight.value = Math.round(cropM.right * 10) / 10;
+    if (elBottom && skipEl !== elBottom) elBottom.value = Math.round(cropM.bottom * 10) / 10;
+    if (elLeft && skipEl !== elLeft) elLeft.value = Math.round(cropM.left * 10) / 10;
   }
 
   function clampMargins() {
@@ -14943,9 +14952,10 @@ setTimeout(() => {
         cropM.bottom = Math.max(0, baseH_mm - cropM.top - valH);
       }
       clampMargins();
-      syncInputs();
+      syncInputs(elW);
       drawCropOverlay();
     });
+    elW.addEventListener('change', () => { syncInputs(); drawCropOverlay(); });
   }
   if (elH) {
     elH.addEventListener('input', () => {
@@ -14956,9 +14966,10 @@ setTimeout(() => {
         cropM.right = Math.max(0, baseW_mm - cropM.left - valW);
       }
       clampMargins();
-      syncInputs();
+      syncInputs(elH);
       drawCropOverlay();
     });
+    elH.addEventListener('change', () => { syncInputs(); drawCropOverlay(); });
   }
 
   [elTop, elRight, elBottom, elLeft].forEach(inp => {
@@ -15089,6 +15100,8 @@ setTimeout(() => {
       State.originalPageHeight = first.heightMm;
       if (UI.inputPageWidth) UI.inputPageWidth.value = first.widthMm;
       if (UI.inputPageHeight) UI.inputPageHeight.value = first.heightMm;
+      const aspectBadge = UI.productAspectBadge || document.getElementById('productAspectBadge');
+      if (aspectBadge) aspectBadge.textContent = `${+first.widthMm.toFixed(1)}×${+first.heightMm.toFixed(1)}`;
       if (typeof window.refreshProductRefRatio === 'function') {
         window.refreshProductRefRatio(first.widthMm, first.heightMm);
       }
