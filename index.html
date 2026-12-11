@@ -8615,6 +8615,8 @@ async function handlePdfUpload(fileOrFiles) {
   State.pageRenderInProgress = {};
   State._autoBleedCache = {};
   State._alphaEdgeCache = {};
+  State._uploadedOrigW = null;
+  State._uploadedOrigH = null;
   State.cachedContourPoints = null;
   State.pdfJsDoc = null;
   State.sourcePdfBytes = null;
@@ -10891,13 +10893,99 @@ function setupEventListeners() {
     if (!btnLockProdAspect) return;
     if (State.productAspectLocked) {
       btnLockProdAspect.textContent = '🔒';
-      btnLockProdAspect.className = 'h-[28px] w-[28px] shrink-0 flex items-center justify-center bg-[#2680eb] hover:bg-[#378ef0] text-white rounded-[6px] text-[12px] transition cursor-pointer';
+      btnLockProdAspect.className = 'h-[24px] w-[26px] shrink-0 flex items-center justify-center bg-[#2680eb] hover:bg-[#378ef0] text-white rounded-[5px] text-[11px] transition cursor-pointer';
     } else {
       btnLockProdAspect.textContent = '🔓';
-      btnLockProdAspect.className = 'h-[28px] w-[28px] shrink-0 flex items-center justify-center bg-[#1e1f22] hover:bg-white/[0.08] text-[#9ca3af] rounded-[6px] text-[12px] transition cursor-pointer';
+      btnLockProdAspect.className = 'h-[24px] w-[26px] shrink-0 flex items-center justify-center bg-[#1e1f22] hover:bg-white/[0.08] text-[#9ca3af] rounded-[5px] text-[11px] transition cursor-pointer';
     }
   };
   updateProdLockUI();
+
+  const highlightQuickPageSizeBtn = (activeBtn) => {
+    const baseCls = 'quick-page-size h-[22px] px-0.5 rounded-[5px] bg-transparent hover:bg-white/[0.07] text-[#9ca3af] hover:text-[#e4e4e7] transition cursor-pointer text-center';
+    const activeCls = 'quick-page-size h-[22px] px-0.5 rounded-[5px] bg-[#2680eb] text-white font-semibold transition cursor-pointer text-center';
+    document.querySelectorAll('.quick-page-size').forEach(b => {
+      b.className = (b === activeBtn) ? activeCls : baseCls;
+    });
+    const origBtn = document.getElementById('btnSizeOriginal');
+    if (origBtn) {
+      origBtn.className = (activeBtn === origBtn)
+        ? 'h-[22px] px-1 bg-[#2680eb] text-white rounded-[5px] font-semibold transition cursor-pointer truncate'
+        : 'h-[22px] px-1 bg-white/[0.06] hover:bg-white/[0.11] text-[#e4e4e7] rounded-[5px] font-medium transition cursor-pointer truncate';
+    }
+  };
+
+  const applyProductDimensions = (wVal, hVal, { updateRatio = false, activeBtn = null } = {}) => {
+    wVal = Math.max(5, Number(wVal) || 148);
+    hVal = Math.max(5, Number(hVal) || 210);
+    if (UI.inputPageWidth) UI.inputPageWidth.value = wVal;
+    if (UI.inputPageHeight) UI.inputPageHeight.value = hVal;
+    if (updateRatio && typeof window.refreshProductRefRatio === 'function') {
+      window.refreshProductRefRatio(wVal, hVal);
+    }
+
+    const isMixed = Boolean(State.hasMixedSizes || (typeof window.hasMixedPageSizes === 'function' && window.hasMixedPageSizes(State.pdfPages)));
+    const selectedPageNum = State.selectedSlot?.page || State.selectedPage || null;
+
+    if (isMixed && selectedPageNum && Array.isArray(State.pdfPages)) {
+      const targetPage = State.pdfPages.find(p => p.pageNumber === selectedPageNum);
+      if (targetPage) {
+        if (targetPage._origWidthMm == null) {
+          targetPage._origWidthMm = targetPage.widthMm ?? targetPage.width;
+          targetPage._origHeightMm = targetPage.heightMm ?? targetPage.height;
+        }
+        const slotRot = normalizeRotationAngle(State.selectedSlot?.rotation || targetPage.rotation || 0);
+        const isRot90 = (slotRot === 90 || slotRot === 270);
+        targetPage.width = isRot90 ? hVal : wVal;
+        targetPage.height = isRot90 ? wVal : hVal;
+        targetPage.widthMm = targetPage.width;
+        targetPage.heightMm = targetPage.height;
+        targetPage.aspectRatio = targetPage.width / Math.max(0.1, targetPage.height);
+      }
+    } else {
+      const nextW = State.pageRotated ? hVal : wVal;
+      const nextH = State.pageRotated ? wVal : hVal;
+      if (State._uploadedOrigW == null && (State.originalPageWidth || State.sourcePageWidth)) {
+        State._uploadedOrigW = Number(State.originalPageWidth || State.sourcePageWidth);
+        State._uploadedOrigH = Number(State.originalPageHeight || State.sourcePageHeight);
+      }
+      State.sourcePageWidth = nextW;
+      State.sourcePageHeight = nextH;
+      if (!State.product) State.product = {};
+      State.product.width = nextW;
+      State.product.height = nextH;
+      if (window.state) {
+        state.sourcePageWidth = nextW;
+        state.sourcePageHeight = nextH;
+        if (!state.product) state.product = {};
+        state.product.width = nextW;
+        state.product.height = nextH;
+      }
+      if (Array.isArray(State.pdfPages)) {
+        State.pdfPages.forEach(p => {
+          if (p._origWidthMm == null) {
+            p._origWidthMm = p.widthMm ?? p.width;
+            p._origHeightMm = p.heightMm ?? p.height;
+          }
+          p.width = nextW;
+          p.height = nextH;
+          p.widthMm = nextW;
+          p.heightMm = nextH;
+          p.aspectRatio = nextW / Math.max(0.1, nextH);
+        });
+      }
+    }
+
+    const aspectBadge = UI.productAspectBadge || document.getElementById('productAspectBadge');
+    if (aspectBadge) {
+      aspectBadge.textContent = `${+wVal.toFixed(1)}×${+hVal.toFixed(1)}`;
+    }
+    highlightQuickPageSizeBtn(activeBtn);
+    if (typeof renderPageList === 'function') renderPageList();
+    if (typeof updateStatusBadge === 'function') updateStatusBadge();
+    recalculateImposition();
+    if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+  };
 
   if (btnLockProdAspect) {
     btnLockProdAspect.addEventListener('click', () => {
@@ -10917,92 +11005,45 @@ function setupEventListeners() {
     if (State.productAspectLocked && State.productRefRatio > 0) {
       if (changedAxis === 'w') {
         hVal = Math.max(5, +(wVal / State.productRefRatio).toFixed(2));
-        if (UI.inputPageHeight) UI.inputPageHeight.value = hVal;
       } else if (changedAxis === 'h') {
         wVal = Math.max(5, +(hVal * State.productRefRatio).toFixed(2));
-        if (UI.inputPageWidth) UI.inputPageWidth.value = wVal;
       }
     }
-    const isMixed = Boolean(State.hasMixedSizes || (typeof window.hasMixedPageSizes === 'function' && window.hasMixedPageSizes(State.pdfPages)));
-    const selectedPageNum = State.selectedSlot?.page || State.selectedPage || null;
-
-    if (isMixed && selectedPageNum && Array.isArray(State.pdfPages)) {
-      const targetPage = State.pdfPages.find(p => p.pageNumber === selectedPageNum);
-      if (targetPage) {
-        const slotRot = normalizeRotationAngle(State.selectedSlot?.rotation || targetPage.rotation || 0);
-        const isRot90 = (slotRot === 90 || slotRot === 270);
-        targetPage.width = isRot90 ? hVal : wVal;
-        targetPage.height = isRot90 ? wVal : hVal;
-        targetPage.widthMm = targetPage.width;
-        targetPage.heightMm = targetPage.height;
-        targetPage.aspectRatio = targetPage.width / Math.max(0.1, targetPage.height);
-      }
-    } else {
-      const nextW = State.pageRotated ? hVal : wVal;
-      const nextH = State.pageRotated ? wVal : hVal;
-      State.sourcePageWidth = nextW;
-      State.sourcePageHeight = nextH;
-      State.originalPageWidth = nextW;
-      State.originalPageHeight = nextH;
-      if (Array.isArray(State.pdfPages)) {
-        State.pdfPages.forEach(p => {
-          p.width = nextW;
-          p.height = nextH;
-          p.widthMm = nextW;
-          p.heightMm = nextH;
-          p.aspectRatio = nextW / Math.max(0.1, nextH);
-        });
-      }
-    }
-
-    if (typeof renderPageList === 'function') renderPageList();
-    updateStatusBadge();
-    recalculateImposition();
-    if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+    applyProductDimensions(wVal, hVal, { updateRatio: !State.productAspectLocked, activeBtn: null });
   };
 
   if (UI.inputPageWidth) {
     UI.inputPageWidth.addEventListener('input', () => syncPageDimensionsFromInputs('w'));
+    UI.inputPageWidth.addEventListener('change', () => syncPageDimensionsFromInputs('w'));
   }
   if (UI.inputPageHeight) {
     UI.inputPageHeight.addEventListener('input', () => syncPageDimensionsFromInputs('h'));
+    UI.inputPageHeight.addEventListener('change', () => syncPageDimensionsFromInputs('h'));
   }
 
-  document.getElementById('btnSizeOriginal')?.addEventListener('click', () => {
-    const origW = State.originalPageWidth || (window.state && state.originalPageWidth);
-    const origH = State.originalPageHeight || (window.state && state.originalPageHeight);
+  document.getElementById('btnSizeOriginal')?.addEventListener('click', (e) => {
+    const firstPg = Array.isArray(State.pdfPages) && State.pdfPages[0] ? State.pdfPages[0] : null;
+    const origW = (firstPg && firstPg._origWidthMm) || State._uploadedOrigW || State.originalPageWidth || (window.state && state.originalPageWidth);
+    const origH = (firstPg && firstPg._origHeightMm) || State._uploadedOrigH || State.originalPageHeight || (window.state && state.originalPageHeight);
     if (!origW || !origH) {
       if (typeof showToast === 'function') showToast(State.lang === 'en' ? 'Please load a PDF file first' : 'Pirmiausia įkelkite PDF failą', 'warning');
       return;
     }
-    State.sourcePageWidth = origW;
-    State.sourcePageHeight = origH;
-    window.refreshProductRefRatio(origW, origH);
     State.pageRotated = false;
     State.pageRotation = 0;
-    if (!State.product) State.product = {};
-    State.product.width = origW;
-    State.product.height = origH;
-    if (window.state) {
-      if (!state.product) state.product = {};
-      state.product.width = origW;
-      state.product.height = origH;
-    }
-
-    const inputW = document.getElementById('productWidth') || document.getElementById('inputPageWidth') || (window.UI && UI.inputPageWidth);
-    const inputH = document.getElementById('productHeight') || document.getElementById('inputPageHeight') || (window.UI && UI.inputPageHeight);
-    if (inputW) inputW.value = origW;
-    if (inputH) inputH.value = origH;
     if (UI.pageRotationBadge) UI.pageRotationBadge.textContent = '0°';
-
-    if (typeof updateStatusBadge === 'function') updateStatusBadge();
-    recalculateImposition();
-    if (typeof renderCanvas === 'function') {
-      renderCanvas();
-    } else if (typeof renderImpositionCanvas === 'function') {
-      renderImpositionCanvas();
+    if (Array.isArray(State.pdfPages)) {
+      State.pdfPages.forEach(p => {
+        if (p._origWidthMm != null && p._origHeightMm != null) {
+          p.width = p._origWidthMm;
+          p.height = p._origHeightMm;
+          p.widthMm = p._origWidthMm;
+          p.heightMm = p._origHeightMm;
+          p.aspectRatio = p.width / Math.max(0.1, p.height);
+        }
+      });
     }
-
+    applyProductDimensions(origW, origH, { updateRatio: true, activeBtn: e.currentTarget });
     if (typeof showToast === 'function') {
       showToast(State.lang === 'en'
         ? `Original size applied: ${origW} × ${origH} mm`
@@ -11012,21 +11053,17 @@ function setupEventListeners() {
 
   document.querySelectorAll('.quick-page-size').forEach(btn => {
     btn.addEventListener('click', (e) => {
-      const w = parseFloat(e.currentTarget.getAttribute('data-w'));
-      const h = parseFloat(e.currentTarget.getAttribute('data-h'));
+      const targetBtn = e.currentTarget;
+      const w = parseFloat(targetBtn.getAttribute('data-w'));
+      const h = parseFloat(targetBtn.getAttribute('data-h'));
       if (w && h) {
-        State.sourcePageWidth = w;
-        State.sourcePageHeight = h;
-        window.refreshProductRefRatio(w, h);
         State.pageRotated = false;
         State.pageRotation = 0;
-        if (UI.inputPageWidth) UI.inputPageWidth.value = w;
-        if (UI.inputPageHeight) UI.inputPageHeight.value = h;
         if (UI.pageRotationBadge) UI.pageRotationBadge.textContent = '0°';
-        updateStatusBadge();
-        recalculateImposition();
-        if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
-        showToast(State.lang === 'en' ? `Product size: ${w}×${h} mm` : `Gaminio formatas: ${w}×${h} mm`);
+        applyProductDimensions(w, h, { updateRatio: true, activeBtn: targetBtn });
+        if (typeof showToast === 'function') {
+          showToast(State.lang === 'en' ? `Product size: ${w}×${h} mm` : `Gaminio formatas: ${w}×${h} mm`);
+        }
       }
     });
   });
