@@ -13343,14 +13343,38 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
       const leftStartX = blockMinX - effBleedLeft - cropOffset;
       const rightStartX = blockMaxX + effBleedRight + cropOffset;
 
-      const uniqueY = isMinimal
-        ? dedupeCoords([blockMinY, blockMaxY], 0.2)
-        : dedupeCoords(gridBoxes.flatMap(b => [b.y1, b.y2]), 0.2);
-
-      uniqueY.forEach(cutY => {
-        drawStyledTick(leftStartX, cutY, leftStartX - cropLength, cutY);
-        drawStyledTick(rightStartX, cutY, rightStartX + cropLength, cutY);
-      });
+      if (isMinimal) {
+        const uniqueY = dedupeCoords([blockMinY, blockMaxY], 0.2);
+        uniqueY.forEach(cutY => {
+          drawStyledTick(leftStartX, cutY, leftStartX - cropLength, cutY);
+          drawStyledTick(rightStartX, cutY, rightStartX + cropLength, cutY);
+        });
+      } else {
+        // Draw left/right horizontal guillotine ticks strictly adjacent to each strip's actual
+        // leftmost and rightmost un-displaced items (never leaving stray ticks on empty edges).
+        const seenHorizTicks = new Set();
+        strips.forEach(st => {
+          const stMinX = Math.min(...st.items.map(b => b.x1));
+          const stMaxX = Math.max(...st.items.map(b => b.x2));
+          const stBleedL = useBleedOrigin ? Math.max(0, ...st.items.filter(b => Math.abs(b.x1 - stMinX) <= eps).map(b => b.bleedLeft)) : 0;
+          const stBleedR = useBleedOrigin ? Math.max(0, ...st.items.filter(b => Math.abs(b.x2 - stMaxX) <= eps).map(b => b.bleedRight)) : 0;
+          const stLeftX = stMinX - stBleedL - cropOffset;
+          const stRightX = stMaxX + stBleedR + cropOffset;
+          const stYEdges = dedupeCoords(st.items.flatMap(b => [b.y1, b.y2]), 0.2);
+          stYEdges.forEach(cutY => {
+            const lk = `L_${roundMm(stLeftX)}_${roundMm(cutY)}`;
+            if (!seenHorizTicks.has(lk)) {
+              seenHorizTicks.add(lk);
+              drawStyledTick(stLeftX, cutY, stLeftX - cropLength, cutY);
+            }
+            const rk = `R_${roundMm(stRightX)}_${roundMm(cutY)}`;
+            if (!seenHorizTicks.has(rk)) {
+              seenHorizTicks.add(rk);
+              drawStyledTick(stRightX, cutY, stRightX + cropLength, cutY);
+            }
+          });
+        });
+      }
 
       if (isMinimal || allStripsShareSameX) {
         const uniqueX = isMinimal

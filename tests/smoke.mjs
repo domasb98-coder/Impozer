@@ -1821,6 +1821,46 @@ async function run() {
       const resOff = collectMarks(false);
       const resOn = collectMarks(true);
 
+      // Extra check: 3x3 grid where right-column item in Row 2 is deleted and Row 3 is manually moved away ->
+      // ZERO stray horizontal ticks on empty right edge (x > 250) for Row 2 or Row 3 in Canvas & PDF
+      if (chkGuill) chkGuill.checked = true;
+      const slots3x3 = [
+        { id: 11, x: 20, y: 20, width: 70, height: 50, col: 0, row: 0, page: 1, deleted: false },
+        { id: 12, x: 100, y: 20, width: 70, height: 50, col: 1, row: 0, page: 1, deleted: false },
+        { id: 13, x: 180, y: 20, width: 70, height: 50, col: 2, row: 0, page: 1, deleted: false }, // right edge = 250
+        { id: 21, x: 20, y: 90, width: 70, height: 50, col: 0, row: 1, page: 1, deleted: false },
+        { id: 22, x: 100, y: 90, width: 70, height: 50, col: 1, row: 1, page: 1, deleted: false }, // row 2 right edge = 170
+        { id: 23, x: 180, y: 90, width: 70, height: 50, col: 2, row: 1, page: 1, deleted: true },  // deleted!
+        { id: 31, x: 20, y: 160, width: 70, height: 50, col: 0, row: 2, page: 1, deleted: false },
+        { id: 32, x: 100, y: 160, width: 70, height: 50, col: 1, row: 2, page: 1, deleted: false },
+        { id: 33, x: 30, y: 260, width: 70, height: 50, col: 2, row: 2, page: 1, deleted: false, manualDx: -150, manualDy: 100 } // moved away!
+      ];
+      const c3Segs = [], p3Segs = [];
+      let lx3 = 0, ly3 = 0;
+      window.drawCropMarks({
+        save() {}, restore() {}, beginPath() {}, stroke() {}, arc() {},
+        moveTo(x, y) { lx3 = x; ly3 = y; },
+        lineTo(x, y) { c3Segs.push({ x1: lx3, y1: ly3, x2: x, y2: y }); lx3 = x; ly3 = y; }
+      }, false, null, null, slots3x3);
+      const sheetH3 = Number(State.sheetHeight) || 450;
+      window.drawCropMarks(null, true, {
+        drawLine(o) {
+          p3Segs.push({
+            x1: o.start.x / mmToPt, y1: sheetH3 - o.start.y / mmToPt,
+            x2: o.end.x / mmToPt, y2: sheetH3 - o.end.y / mmToPt
+          });
+        },
+        drawCircle() {}
+      }, PDFLib.rgb, slots3x3);
+
+      const hasStrayRightEdge = (segs) => segs.some(s =>
+        Math.min(s.x1, s.x2) > 240 && Math.max(s.y1, s.y2) >= 85 && Math.min(s.y1, s.y2) <= 215
+      );
+      const hasRow2RightAdjacent = (segs) => segs.some(s =>
+        Math.abs(s.y1 - 90) < 0.2 && Math.abs(s.y2 - 90) < 0.2 && Math.min(s.x1, s.x2) > 170 && Math.max(s.x1, s.x2) < 180
+      );
+      const noStrayRight = !hasStrayRightEdge(c3Segs) && !hasStrayRightEdge(p3Segs) && hasRow2RightAdjacent(c3Segs) && hasRow2RightAdjacent(p3Segs) && c3Segs.length === p3Segs.length;
+
       // Restore
       if (chkCrop) chkCrop.checked = prevCrop;
       if (chkGuill) chkGuill.checked = prevGuill;
@@ -1829,13 +1869,14 @@ async function run() {
 
       return {
         ok: resOff.parity && resOff.cMoved && resOff.pMoved && resOff.noGhost &&
-            resOn.parity && resOn.cMoved && resOn.pMoved && resOn.noGhost,
+            resOn.parity && resOn.cMoved && resOn.pMoved && resOn.noGhost && noStrayRight,
         offCount: resOff.count,
         onCount: resOn.count,
-        noGhost: resOff.noGhost && resOn.noGhost
+        noGhost: resOff.noGhost && resOn.noGhost,
+        noStrayRight
       };
     });
-    record('Live Crop Marks Follow Moved/Deleted Items', liveCropFollowCheck.ok, `guillOff=${liveCropFollowCheck.offCount}, guillOn=${liveCropFollowCheck.onCount}, noGhost=${liveCropFollowCheck.noGhost}`);
+    record('Live Crop Marks Follow Moved/Deleted Items', liveCropFollowCheck.ok, `guillOff=${liveCropFollowCheck.offCount}, guillOn=${liveCropFollowCheck.onCount}, noGhost=${liveCropFollowCheck.noGhost}, noStrayRight=${liveCropFollowCheck.noStrayRight}`);
 
     // 5e15. Bilingual (EN / LT) Floating Hover Tooltips across Layout, Marks & Cut tabs
     const tooltipCheck = await page.evaluate(async () => {
