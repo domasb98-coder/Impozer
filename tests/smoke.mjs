@@ -2113,12 +2113,12 @@ async function run() {
     });
     record('Sidebar Dropdowns Single-Line Truncation', selectTruncCheck.ok, `checked=${selectTruncCheck.checked}, bad=${selectTruncCheck.bad || 'none'}`);
 
-    // 5e20. Import Preview Modal Two Tabs (Crop | Size) + Separate Cropping & Scaling + Apply
+    // 5e20. Import Preview Modal Scale-First -> Crop in Scaled mm + Apply
     const cropModalCheck = await page.evaluate(async () => {
       const mmToPt = 72 / 25.4;
       const doc = await PDFLib.PDFDocument.create();
-      const pg = doc.addPage([120 * mmToPt, 80 * mmToPt]);
-      pg.drawRectangle({ x: 10 * mmToPt, y: 10 * mmToPt, width: 100 * mmToPt, height: 60 * mmToPt, color: PDFLib.rgb(0.3, 0.6, 0.4) });
+      const pg = doc.addPage([120 * mmToPt, 70 * mmToPt]);
+      pg.drawRectangle({ x: 10 * mmToPt, y: 10 * mmToPt, width: 100 * mmToPt, height: 50 * mmToPt, color: PDFLib.rgb(0.3, 0.6, 0.4) });
       const file = new File([await doc.save()], '12_crop_modal_test.pdf', { type: 'application/pdf' });
       await window.handleFileUpload([file]);
       window.openImportCropModal(0);
@@ -2126,6 +2126,8 @@ async function run() {
 
       const modal = document.getElementById('importCropModal');
       const sidePanel = document.getElementById('importCropSidePanel');
+      const blockSize = document.getElementById('cropModalBlockSize');
+      const blockCrop = document.getElementById('cropModalBlockCrop');
       const badge = document.getElementById('cropLiveSizeBadge');
       const pctBadge = document.getElementById('cropScalePctBadge');
       const elTrimW = document.getElementById('cropTrimW');
@@ -2133,55 +2135,47 @@ async function run() {
       const elW = document.getElementById('cropResultW');
       const elH = document.getElementById('cropResultH');
       const elLeft = document.getElementById('cropMarginLeft');
-      const elRight = document.getElementById('cropMarginRight');
       const btnLock = document.getElementById('btnLockCropAspect');
-      const btnReset100 = document.getElementById('btnCropOutputReset');
       const btnApply = document.getElementById('btnApplyImportCrop');
 
-      // 1. Unified panel: no tab buttons, both Crop (Trim) & Output Size (Scale) visible together with zero vertical overflow
-      const noTabsOk = !document.getElementById('btnCropModalTabCrop') && !document.getElementById('btnCropModalTabSize');
-      const panelVisibleOk = Boolean(modal && !modal.classList.contains('hidden')) &&
-        Boolean(elTrimW && elTrimH && elW && elH) &&
+      // 1. Scale block sits ABOVE Crop block, zero overflow, initial 120x70
+      const orderOk = Boolean(blockSize && blockCrop && blockSize.getBoundingClientRect().top < blockCrop.getBoundingClientRect().top);
+      const initOk = Boolean(modal && !modal.classList.contains('hidden')) &&
         btnLock?.getAttribute('aria-pressed') === 'true' &&
-        Boolean(badge?.textContent.includes('120.0 × 80.0 mm')) &&
-        Math.abs(Number(elTrimW?.value) - 120) < 0.5 && Math.abs(Number(elTrimH?.value) - 80) < 0.5 &&
-        Math.abs(Number(elW?.value) - 120) < 0.5 && Math.abs(Number(elH?.value) - 80) < 0.5 &&
+        Math.abs(Number(elW?.value) - 120) < 0.2 && Math.abs(Number(elH?.value) - 70) < 0.2 &&
+        Math.abs(Number(elTrimW?.value) - 120) < 0.2 && Math.abs(Number(elTrimH?.value) - 70) < 0.2 &&
         (!sidePanel || sidePanel.scrollHeight <= sidePanel.clientHeight + 1);
 
-      // 2. Typing Crop (Trim) Width = 100mm trims symmetrically around center (Left=10, Right=10) & syncs Output Size
-      if (elTrimW) { elTrimW.value = '100'; elTrimW.dispatchEvent(new Event('input', { bubbles: true })); elTrimW.dispatchEvent(new Event('change', { bubbles: true })); }
-      const trimSymOk = Math.abs(Number(elLeft?.value) - 10) < 0.2 && Math.abs(Number(elRight?.value) - 10) < 0.2 &&
-        Boolean(badge?.textContent.includes('100.0 × 80.0 mm')) &&
-        Math.abs(Number(elW?.value) - 100) < 0.5 && Math.abs(Number(elH?.value) - 80) < 0.5;
+      // 2. Scale Artwork Size from 120x70 -> 90x52.5 (75%) -> Crop (Trim) immediately updates to 90 x 52.5
+      if (elW) { elW.value = '90'; elW.dispatchEvent(new Event('input', { bubbles: true })); elW.dispatchEvent(new Event('change', { bubbles: true })); }
+      const scaleFirstOk = Math.abs(Number(elW?.value) - 90) < 0.2 && Math.abs(Number(elH?.value) - 52.5) < 0.2 &&
+        Math.abs(Number(elTrimW?.value) - 90) < 0.2 && Math.abs(Number(elTrimH?.value) - 52.5) < 0.2 &&
+        pctBadge?.textContent.trim() === '75%' &&
+        Boolean(badge?.textContent.includes('90.0×52.5'));
 
-      // 3. Scale UP (200x160 = 200%) & Scale DOWN (50x40 = 50%) without touching Crop (Trim) or margins
-      if (elW) { elW.value = '200'; elW.dispatchEvent(new Event('input', { bubbles: true })); elW.dispatchEvent(new Event('change', { bubbles: true })); }
-      const scaleUpOk = Math.abs(Number(elW?.value) - 200) < 0.5 && Math.abs(Number(elH?.value) - 160) < 0.5 &&
-        pctBadge?.textContent.trim() === '200%' &&
-        Math.abs(Number(elTrimW?.value) - 100) < 0.2 &&
-        Math.abs(Number(elLeft?.value) - 10) < 0.2 && Math.abs(Number(elRight?.value) - 10) < 0.2;
+      // 3. Add 5mm Left crop margin -> Crop (Trim) Width becomes 85 while Artwork Size stays 90x52.5
+      if (elLeft) { elLeft.value = '5'; elLeft.dispatchEvent(new Event('input', { bubbles: true })); }
+      const cropSecondOk = Math.abs(Number(elTrimW?.value) - 85) < 0.2 && Math.abs(Number(elTrimH?.value) - 52.5) < 0.2 &&
+        Math.abs(Number(elW?.value) - 90) < 0.2 && Math.abs(Number(elH?.value) - 52.5) < 0.2 &&
+        Boolean(badge?.textContent.includes('85.0×52.5'));
 
-      if (elW) { elW.value = '50'; elW.dispatchEvent(new Event('input', { bubbles: true })); elW.dispatchEvent(new Event('change', { bubbles: true })); }
-      const scaleDownOk = Math.abs(Number(elW?.value) - 50) < 0.5 && Math.abs(Number(elH?.value) - 40) < 0.5 &&
-        pctBadge?.textContent.trim() === '50%';
-
-      // 4. 100% reset -> 100x80, then set final 150x120 (150%) and Apply
-      btnReset100?.click();
-      const reset100Ok = Math.abs(Number(elW?.value) - 100) < 0.5 && Math.abs(Number(elH?.value) - 80) < 0.5 && pctBadge?.textContent.trim() === '100%';
-      if (elW) { elW.value = '150'; elW.dispatchEvent(new Event('input', { bubbles: true })); elW.dispatchEvent(new Event('change', { bubbles: true })); }
+      // 4. Apply & Impose -> sheet Product Size = 85 x 52.5 mm and source clipBoxPt.left ~ 6.67mm (5 * 120/90)
       btnApply?.click();
-
       const slot0 = window.getActiveSheetSlots ? window.getActiveSheetSlots()[0] : State.slots[0];
+      const p0 = State.pdfPages?.[0];
+      const srcLeftMm = p0?.clipBoxPt ? (p0.clipBoxPt.left / mmToPt) : -1;
+      const sMax = Math.max(slot0?.width || 0, slot0?.height || 0);
+      const sMin = Math.min(slot0?.width || 0, slot0?.height || 0);
       const appliedOk = Boolean(modal?.classList.contains('hidden')) &&
-        Math.abs(Number(State.sourcePageWidth) - 150) < 0.5 && Math.abs(Number(State.sourcePageHeight) - 120) < 0.5 &&
-        Math.abs(Number(document.getElementById('inputPageWidth')?.value) - 150) < 0.5 &&
-        Math.abs(Number(document.getElementById('inputPageHeight')?.value) - 120) < 0.5 &&
-        Boolean(document.getElementById('productAspectBadge')?.textContent.includes('150×120')) &&
-        Math.abs((slot0?.width || 0) - 150) < 0.5 && Math.abs((slot0?.height || 0) - 120) < 0.5;
+        Math.abs(Number(State.sourcePageWidth) - 85) < 0.2 && Math.abs(Number(State.sourcePageHeight) - 52.5) < 0.2 &&
+        Math.abs(Number(document.getElementById('inputPageWidth')?.value) - 85) < 0.2 &&
+        Math.abs(Number(document.getElementById('inputPageHeight')?.value) - 52.5) < 0.2 &&
+        Math.abs(sMax - 85) < 0.2 && Math.abs(sMin - 52.5) < 0.2 &&
+        Math.abs(srcLeftMm - (5 * 120 / 90)) < 0.2;
 
-      return { ok: noTabsOk && panelVisibleOk && trimSymOk && scaleUpOk && scaleDownOk && reset100Ok && appliedOk, noTabsOk, panelVisibleOk, trimSymOk, scaleUpOk, scaleDownOk, appliedOk };
+      return { ok: orderOk && initOk && scaleFirstOk && cropSecondOk && appliedOk, orderOk, scaleFirstOk, cropSecondOk, appliedOk, srcLeftMm: +srcLeftMm.toFixed(2) };
     });
-    record('Import Modal Unified Crop & Output Size', cropModalCheck.ok, `noTabs=${cropModalCheck.noTabsOk}, unified=${cropModalCheck.panelVisibleOk}, trimSym=${cropModalCheck.trimSymOk}, up=${cropModalCheck.scaleUpOk}, down=${cropModalCheck.scaleDownOk}, applied=${cropModalCheck.appliedOk}`);
+    record('Import Modal Scale-First -> Crop (Scaled mm)', cropModalCheck.ok, `order=${cropModalCheck.orderOk}, scale=${cropModalCheck.scaleFirstOk}, crop=${cropModalCheck.cropSecondOk}, applied=${cropModalCheck.appliedOk}, srcLeft=${cropModalCheck.srcLeftMm}mm`);
 
     // 5e21. Inline Per-Page Copy Quantities (Layout Dock, Apply/Enter Commit, Split Evenly, Auto-Fit Preserve, PDF Export & 1080p Zero Overflow)
     const prevVpQty = page.viewportSize();
