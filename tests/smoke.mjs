@@ -2188,6 +2188,106 @@ async function run() {
     });
     record('Import Modal Crop & Size Tabs', cropModalCheck.ok, `cropTab=${cropModalCheck.cropTabOk}, sizeTab=${cropModalCheck.sizeTabOk}, up=${cropModalCheck.scaleUpOk}, down=${cropModalCheck.scaleDownOk}, applied=${cropModalCheck.appliedOk}`);
 
+    // 5e21. Per-Page Copy Quantities (Qty Popover, Split Evenly, Custom Counts, Auto-Fit Preserve, PDF Export & Zero Overflow)
+    const qtyCopiesCheck = await page.evaluate(async () => {
+      const mmToPt = 72 / 25.4;
+      const doc = await PDFLib.PDFDocument.create();
+      const p1 = doc.addPage([90 * mmToPt, 50 * mmToPt]);
+      p1.drawRectangle({ x: 10, y: 10, width: 80, height: 40, color: PDFLib.rgb(0.9, 0.2, 0.2) });
+      const p2 = doc.addPage([90 * mmToPt, 50 * mmToPt]);
+      p2.drawRectangle({ x: 10, y: 10, width: 80, height: 40, color: PDFLib.rgb(0.2, 0.4, 0.9) });
+      const bytes = await doc.save();
+      const file = new File([bytes], '13_gang_run_2page.pdf', { type: 'application/pdf' });
+      await window.handleFileUpload([file]);
+      const cropModal = document.getElementById('importCropModal');
+      if (cropModal) cropModal.classList.add('hidden');
+
+      State.sheetPreset = 'SRA3'; State.sheetWidth = 320; State.sheetHeight = 450;
+      State.mode = 'sequential'; State.impositionMode = 'sequential';
+      if (window.state) { state.mode = 'sequential'; state.impositionMode = 'sequential'; }
+      const selMode = document.getElementById('impositionMode');
+      if (selMode) selMode.value = 'sequential';
+      State.cols = 3; State.rows = 4; State.gutterX = 2; State.gutterY = 2;
+      State.bleedMm = 0; State.autoBleed = false; State.bleedArtwork = false;
+      State.cutContourEnabled = false; State.plotterMarks = false;
+      State.duplexEnabled = false; State.printStyle = 'simplex';
+      recalculateImposition();
+
+      const btnOpen = document.getElementById('btnOpenQtyPopover');
+      const pop = document.getElementById('qtyCopiesPopover');
+      btnOpen?.click();
+      const openedOk = Boolean(pop && !pop.classList.contains('hidden'));
+      const inputs0 = Array.from(pop?.querySelectorAll('.qty-page-input') || []);
+      const listedOk = inputs0.length === 2;
+
+      // Split Evenly on 12 slots -> 6 of P.1 + 6 of P.2
+      document.getElementById('btnQtySplitEvenly')?.click();
+      const splitSlots = (window.getActiveSheetSlots ? window.getActiveSheetSlots() : State.slots) || [];
+      const splitPages = splitSlots.map(s => s.page);
+      const splitP1 = splitPages.filter(p => p === 1).length;
+      const splitP2 = splitPages.filter(p => p === 2).length;
+      const badgeSplit = document.getElementById('qtyTotalBadge')?.textContent || '';
+      const splitOk = splitSlots.length === 12 && splitP1 === 6 && splitP2 === 6 && badgeSplit.includes('12 / 12');
+
+      // Custom counts: 4 of P.1 + 8 of P.2
+      const inputs1 = Array.from(pop?.querySelectorAll('.qty-page-input') || []);
+      if (inputs1[0]) { inputs1[0].value = '4'; inputs1[0].dispatchEvent(new Event('input', { bubbles: true })); }
+      if (inputs1[1]) { inputs1[1].value = '8'; inputs1[1].dispatchEvent(new Event('input', { bubbles: true })); }
+      const customSlots = (window.getActiveSheetSlots ? window.getActiveSheetSlots() : State.slots) || [];
+      const customPages = customSlots.map(s => s.page);
+      const expectedOrder = [1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2];
+      const customOk = customPages.length === 12 && expectedOrder.every((v, i) => customPages[i] === v);
+
+      // Verify Layout tab still has zero vertical overflow
+      const layoutTab = document.getElementById('tabPanelLayout');
+      const layoutNoOverflow = layoutTab ? (layoutTab.scrollHeight <= layoutTab.clientHeight + 1) : true;
+
+      // Verify exported PDF draws 4x P.1 + 8x P.2
+      const embeddedMap = new WeakMap();
+      const drawnPageNums = [];
+      const origEmbedPage = PDFLib.PDFDocument.prototype.embedPage;
+      const origDrawPage = PDFLib.PDFPage.prototype.drawPage;
+      const origDl = window.triggerRealDownload;
+      let capturedBlob = null;
+      PDFLib.PDFDocument.prototype.embedPage = async function(srcPage, ...rest) {
+        const res = await origEmbedPage.call(this, srcPage, ...rest);
+        const srcDoc = srcPage && srcPage.doc;
+        const idx = srcDoc ? srcDoc.getPages().indexOf(srcPage) : -1;
+        embeddedMap.set(res, idx + 1);
+        return res;
+      };
+      PDFLib.PDFPage.prototype.drawPage = function(embedded, ...rest) {
+        if (embeddedMap.has(embedded)) drawnPageNums.push(embeddedMap.get(embedded));
+        return origDrawPage.call(this, embedded, ...rest);
+      };
+      window.triggerRealDownload = (blob) => { capturedBlob = blob; };
+      try {
+        await window.downloadImpositionPDF();
+      } finally {
+        PDFLib.PDFDocument.prototype.embedPage = origEmbedPage;
+        PDFLib.PDFPage.prototype.drawPage = origDrawPage;
+        window.triggerRealDownload = origDl;
+      }
+      const pdfP1 = drawnPageNums.filter(n => n === 1).length;
+      const pdfP2 = drawnPageNums.filter(n => n === 2).length;
+      const pdfOk = Boolean(capturedBlob) && drawnPageNums.length === 12 && pdfP1 === 4 && pdfP2 === 8;
+
+      // Verify Auto-Fit Max preserves custom copy counts
+      if (typeof window.resetAndCleanImposition === 'function') window.resetAndCleanImposition();
+      const autoFitPreservedOk = State.pdfPages[0]?.copies === 4 && State.pdfPages[1]?.copies === 8;
+
+      // Clean up: reset to 1x and close popover
+      document.getElementById('btnQtyResetAll')?.click();
+      document.getElementById('btnCloseQtyPopover')?.click();
+      const resetOk = State.pdfPages[0]?.copies === 1 && State.pdfPages[1]?.copies === 1 && Boolean(pop?.classList.contains('hidden'));
+
+      return {
+        ok: openedOk && listedOk && splitOk && customOk && layoutNoOverflow && pdfOk && autoFitPreservedOk && resetOk,
+        openedOk, listedOk, splitOk, customOk, layoutNoOverflow, pdfOk, pdfP1, pdfP2, autoFitPreservedOk, resetOk
+      };
+    });
+    record('Per-Page Copy Quantities (Qty Popover)', qtyCopiesCheck.ok, `split=${qtyCopiesCheck.splitOk}, custom=${qtyCopiesCheck.customOk}, pdf=${qtyCopiesCheck.pdfP1}+${qtyCopiesCheck.pdfP2}, autoFitKeep=${qtyCopiesCheck.autoFitPreservedOk}, reset=${qtyCopiesCheck.resetOk}, overflowOk=${qtyCopiesCheck.layoutNoOverflow}`);
+
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
       const tc = document.getElementById('toastContainer');
