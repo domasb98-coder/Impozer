@@ -1973,67 +1973,83 @@ async function run() {
     if (origViewport) await page.setViewportSize(origViewport);
     record('Layout Tab Zero Vertical Overflow', layoutFit820.ok && layoutFit1080.ok, `1280x820=${layoutFit820.scrollH}/${layoutFit820.clientH}px, 1920x1080=${layoutFit1080.scrollH}/${layoutFit1080.clientH}px`);
 
-    // 5e17. Product Size Presets (90x50, A6, Orig) & Manual Width/Height Inputs
+    // 5e17. Single-Row Product Size (Proportional Lock + Orig) & Auto-Fit Max on Scaled Sizes
     const productSizeCheck = await page.evaluate(async () => {
       const mmToPt = 72 / 25.4;
       const doc = await PDFLib.PDFDocument.create();
-      const pg = doc.addPage([70 * mmToPt, 120 * mmToPt]);
-      pg.drawRectangle({ x: 4, y: 4, width: 70 * mmToPt - 8, height: 120 * mmToPt - 8, color: PDFLib.rgb(0.2, 0.5, 0.8) });
+      const pg = doc.addPage([120 * mmToPt, 70 * mmToPt]);
+      pg.drawRectangle({ x: 4, y: 4, width: 120 * mmToPt - 8, height: 70 * mmToPt - 8, color: PDFLib.rgb(0.2, 0.5, 0.8) });
       const file = new File([await doc.save()], '11_product_size_test.pdf', { type: 'application/pdf' });
       await window.handleFileUpload([file]);
       document.getElementById('importCropModal')?.classList.add('hidden');
       document.getElementById('tabLayout')?.click();
 
-      State.productAspectLocked = true;
+      State.sheetPreset = 'SRA3'; State.sheetWidth = 320; State.sheetHeight = 450;
+      State.gutterX = 4; State.gutterY = 4;
+      const gxEl = document.getElementById('gutterX'); const gyEl = document.getElementById('gutterY');
+      if (gxEl) gxEl.value = '4'; if (gyEl) gyEl.value = '4';
+      State.cutContourEnabled = false;
+      State.bleedMm = 0; State.autoBleed = false;
+
+      const noPresetPills = document.querySelectorAll('.quick-page-size').length === 0;
+      const lockDefaultOn = Boolean(State.productAspectLocked);
       const wIn = document.getElementById('inputPageWidth');
       const hIn = document.getElementById('inputPageHeight');
-      const badge = document.getElementById('productAspectBadge');
-      const btn90 = document.querySelector('.quick-page-size[data-w="90"][data-h="50"]');
-      const btnA6 = document.querySelector('.quick-page-size[data-w="105"][data-h="148"]');
       const btnOrig = document.getElementById('btnSizeOriginal');
-      const btnLock = document.getElementById('btnLockProductAspect');
+      const btnAutoFit = document.getElementById('btnAutoFitMax');
       const firstSlot = () => (window.getActiveSheetSlots ? window.getActiveSheetSlots()[0] : State.slots[0]);
 
-      // 1. Click 90x50 preset (with aspect lock ON)
-      btn90?.click();
-      const s90 = firstSlot();
-      const ok90 = Number(wIn?.value) === 90 && Number(hIn?.value) === 50 &&
-        Boolean(btn90?.className.includes('bg-[#2680eb]')) &&
-        Boolean(badge?.textContent.includes('90×50')) &&
-        Math.abs((s90?.width || 0) - 90) < 0.2 && Math.abs((s90?.height || 0) - 50) < 0.2;
+      // 1. Baseline Auto-Fit Max at 120x70
+      btnAutoFit?.click();
+      const origCount = (window.getActiveSheetSlots ? window.getActiveSheetSlots().length : State.slots.length);
 
-      // 2. Click A6 (105x148) preset
-      btnA6?.click();
-      const sA6 = firstSlot();
-      const okA6 = Number(wIn?.value) === 105 && Number(hIn?.value) === 148 &&
-        Boolean(btnA6?.className.includes('bg-[#2680eb]')) &&
-        Boolean(badge?.textContent.includes('105×148')) &&
-        Math.abs((sA6?.width || 0) - 105) < 0.2 && Math.abs((sA6?.height || 0) - 148) < 0.2;
-
-      // 3. Type custom Width=60 with aspect lock ON -> Height scales proportionally (~84.57)
+      // 2. Scale Width from 120 -> 60 with Aspect Lock ON -> Height scales proportionally to 35
       if (wIn) { wIn.value = '60'; wIn.dispatchEvent(new Event('input', { bubbles: true })); }
-      const sLock = firstSlot();
-      const okLockedInput = Math.abs((sLock?.width || 0) - 60) < 0.2 && Math.abs((sLock?.height || 0) - 84.57) < 0.5;
+      const scaledH = Number(hIn?.value);
+      const okProportional = Math.abs(scaledH - 35) < 0.2;
 
-      // 4. Unlock aspect lock and type custom 80x40 + verify PDF export slot dimensions
-      if (State.productAspectLocked && btnLock) btnLock.click();
-      if (wIn) { wIn.value = '80'; wIn.dispatchEvent(new Event('input', { bubbles: true })); }
-      if (hIn) { hIn.value = '40'; hIn.dispatchEvent(new Event('input', { bubbles: true })); }
-      const sCustom = firstSlot();
-      const okCustom = Math.abs((sCustom?.width || 0) - 80) < 0.2 && Math.abs((sCustom?.height || 0) - 40) < 0.2;
+      // 3. Click Auto-Fit Max on scaled 60x35 -> slot count increases significantly
+      btnAutoFit?.click();
+      const scaledCount = (window.getActiveSheetSlots ? window.getActiveSheetSlots().length : State.slots.length);
+      const sScaled = firstSlot();
+      const dims = sScaled ? [Math.min(sScaled.width, sScaled.height), Math.max(sScaled.width, sScaled.height)] : [0, 0];
+      const okAutoFitScaled = scaledCount > origCount * 2 && Math.abs(dims[0] - 35) < 0.5 && Math.abs(dims[1] - 60) < 0.5;
 
-      // 5. Click Orig -> restores true original 70x120
+      // 4. Verify exported PDF draws all scaled items at 0.5x scale (60x35)
+      let pdfDraws = 0, pdfScaleSeen = 0;
+      const origDrawPage = PDFLib.PDFPage.prototype.drawPage;
+      PDFLib.PDFPage.prototype.drawPage = function(emb, opts) {
+        pdfDraws++;
+        if (opts && typeof opts.xScale === 'number') pdfScaleSeen = opts.xScale;
+        return origDrawPage.call(this, emb, opts);
+      };
+      let capturedBlob = null;
+      const origDl = window.triggerRealDownload;
+      window.triggerRealDownload = (blob) => { capturedBlob = blob; };
+      try {
+        await window.downloadImpositionPDF();
+      } finally {
+        PDFLib.PDFPage.prototype.drawPage = origDrawPage;
+        window.triggerRealDownload = origDl;
+      }
+      const okPdf = Boolean(capturedBlob) && pdfDraws === scaledCount && Math.abs(pdfScaleSeen - 0.5) < 0.03;
+
+      // 5. Click Orig -> restores native 120x70 dimensions
       btnOrig?.click();
       const sOrig = firstSlot();
-      const okOrig = Math.abs(Number(wIn?.value) - 70) < 0.5 && Math.abs(Number(hIn?.value) - 120) < 0.5 &&
-        Math.abs((sOrig?.width || 0) - 70) < 0.5 && Math.abs((sOrig?.height || 0) - 120) < 0.5;
+      const okOrig = Math.abs(Number(wIn?.value) - 120) < 0.5 && Math.abs(Number(hIn?.value) - 70) < 0.5 &&
+        Math.abs((sOrig?.width || 0) - 120) < 0.5 && Math.abs((sOrig?.height || 0) - 70) < 0.5;
 
-      // Restore aspect lock ON
-      if (!State.productAspectLocked && btnLock) btnLock.click();
-
-      return { ok: ok90 && okA6 && okLockedInput && okCustom && okOrig, ok90, okA6, okLockedInput, okCustom, okOrig };
+      return {
+        ok: noPresetPills && lockDefaultOn && okProportional && okAutoFitScaled && okPdf && okOrig,
+        origCount,
+        scaledCount,
+        pdfDraws,
+        pdfScale: +pdfScaleSeen.toFixed(3),
+        okOrig
+      };
     });
-    record('Product Size Presets & Width/Height Inputs', productSizeCheck.ok, `90x50=${productSizeCheck.ok90}, A6=${productSizeCheck.okA6}, lockW=${productSizeCheck.okLockedInput}, custom=${productSizeCheck.okCustom}, orig=${productSizeCheck.okOrig}`);
+    record('Product Size Scaling & Auto-Fit Max', productSizeCheck.ok, `origCount=${productSizeCheck.origCount}, scaledCount=${productSizeCheck.scaledCount}, pdfDraws=${productSizeCheck.pdfDraws}, pdfScale=${productSizeCheck.pdfScale}, origRestored=${productSizeCheck.okOrig}`);
 
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
