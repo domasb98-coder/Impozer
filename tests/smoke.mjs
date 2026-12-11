@@ -380,7 +380,23 @@ async function run() {
       await page.evaluate(() => document.getElementById('impozitorExportModal')?.remove()).catch(() => {});
     }
 
-    // 4. Reset check (no confirm(), pages/slots == 0, counter == "1 / 1")
+    // 4. Reset check (no confirm(), keeps loaded PDF intact, restores crop/scale/quantities/grid/rotation defaults)
+    const preReset = await page.evaluate(() => {
+      const p0 = State.pdfPages?.[0];
+      const origW = p0 ? (Number(p0.nativeWidth) || Number(p0.widthMm) || 90) : 90;
+      const origH = p0 ? (Number(p0.nativeHeight) || Number(p0.heightMm) || 50) : 50;
+      const origCount = Array.isArray(State.pdfPages) ? State.pdfPages.length : 0;
+      if (p0) {
+        p0.customCropMarginsMm = { top: 5, right: 5, bottom: 5, left: 5 };
+        p0.width = 50; p0.height = 30; p0.widthMm = 50; p0.heightMm = 30;
+        p0.copies = 4; p0.qty = 4;
+      }
+      State.sourcePageWidth = 50; State.sourcePageHeight = 30;
+      State.cols = 3; State.rows = 4; State.pageRotation = 90;
+      recalculateImposition();
+      return { origW, origH, origCount };
+    });
+
     const dialogsBefore = dialogs.length;
     const resetSel = (await page.locator('#btnTopReset').count()) > 0 ? '#btnTopReset' : '#btnResetAll';
     await page.locator(resetSel).click({ timeout: 10000 });
@@ -389,26 +405,40 @@ async function run() {
     const resetDialogs = dialogs.slice(dialogsBefore);
     const postReset = await page.evaluate(() => {
       const s = window.State || {};
-      const counter =
-        document.getElementById('sheetDisplay') ||
-        document.getElementById('currentSheetLabel') ||
-        document.querySelector('.sheet-counter');
+      const p0 = s.pdfPages?.[0];
+      const m = p0?.customCropMarginsMm || { top: 0, right: 0, bottom: 0, left: 0 };
+      const cropZero = (m.top === 0 && m.right === 0 && m.bottom === 0 && m.left === 0);
       return {
         pdfPagesLen: Array.isArray(s.pdfPages) ? s.pdfPages.length : 0,
-        docPagesLen: Array.isArray(s.docPages) ? s.docPages.length : 0,
         slotsLen: Array.isArray(s.slots) ? s.slots.length : 0,
-        counterText: (counter?.textContent || '').trim(),
+        renderedCount: Array.isArray(window.renderedItemHitboxes) ? window.renderedItemHitboxes.length : 0,
+        cropZero,
+        w: Number(s.sourcePageWidth) || 0,
+        h: Number(s.sourcePageHeight) || 0,
+        hasCustomQty: typeof window.hasCustomPageCopies === 'function' ? window.hasCustomPageCopies() : false,
+        cols: Number(s.cols) || 0,
+        rows: Number(s.rows) || 0,
+        rot: Number(s.pageRotation) || 0,
+        curSheet: Number(s.currentSheet) || 0
       };
     });
 
     record(
-      'Reset State & Counter',
+      'Reset Keeps Loaded File & Restores Defaults',
       resetDialogs.length === 0 &&
-        postReset.pdfPagesLen === 0 &&
-        postReset.docPagesLen === 0 &&
-        postReset.slotsLen === 0 &&
-        postReset.counterText === '1 / 1',
-      `dialogs=${resetDialogs.length}, pdfPages=${postReset.pdfPagesLen}, slots=${postReset.slotsLen}, counter="${postReset.counterText}"`
+        postReset.pdfPagesLen === preReset.origCount &&
+        postReset.pdfPagesLen > 0 &&
+        postReset.slotsLen > 0 &&
+        postReset.renderedCount > 0 &&
+        postReset.cropZero &&
+        Math.abs(postReset.w - preReset.origW) < 0.3 &&
+        Math.abs(postReset.h - preReset.origH) < 0.3 &&
+        !postReset.hasCustomQty &&
+        postReset.cols === 1 &&
+        postReset.rows === 1 &&
+        postReset.rot === 0 &&
+        postReset.curSheet === 1,
+      `dialogs=${resetDialogs.length}, pdfPages=${postReset.pdfPagesLen}/${preReset.origCount}, rendered=${postReset.renderedCount}, cropZero=${postReset.cropZero}, size=${postReset.w}x${postReset.h}, customQty=${postReset.hasCustomQty}, grid=${postReset.cols}x${postReset.rows}`
     );
 
     // 5. Alpha contour unit test (transparent circle + opaque off-white background circle)
@@ -507,6 +537,8 @@ async function run() {
       const origDl = window.triggerRealDownload;
       window.triggerRealDownload = (blob) => { capturedBlob = blob; };
       try {
+        State.pdfPages = []; State.docPages = []; State.docPageCount = 1;
+        if (window.state) { state.pdfPages = []; state.docPages = []; state.docPageCount = 1; }
         if (typeof loadDemoSticker === 'function') loadDemoSticker();
         State.cutContourEnabled = true;
         State.contourMode = 'box';
@@ -572,6 +604,8 @@ async function run() {
       const origDl = window.triggerRealDownload;
       window.triggerRealDownload = (blob) => { capturedBlob = blob; };
       try {
+        State.pdfPages = []; State.docPages = []; State.docPageCount = 1;
+        if (window.state) { state.pdfPages = []; state.docPages = []; state.docPageCount = 1; }
         if (typeof loadDemoSticker === 'function') loadDemoSticker();
         State.autoBleed = true;
         State.bleedArtwork = true;

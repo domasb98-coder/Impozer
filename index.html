@@ -14730,34 +14730,74 @@ window.performFullReset = function(e) {
     e.stopPropagation();
   }
 
-  // Save current manual layout to history first so Ctrl+Z can recover accidental Reset
+  // Save current layout to history first so Ctrl+Z can recover accidental Reset
   if (typeof window.pushHistoryState === 'function' && Array.isArray(state.slots) && state.slots.length > 0) {
     window.pushHistoryState('Prieš Reset');
   }
 
-  // 1. Wipe all uploaded pages, dragged coordinates, rotations, selections, and slots
-  state.pdfPages = [];
-  State.pdfPages = [];
-  state.pages = [];
-  State.pages = [];
-  state.docPages = [];
-  State.docPages = [];
-  state.docPageCount = 0;
-  State.docPageCount = 0;
-  state.sourceFiles = {};
-  State.sourceFiles = {};
-  state.sourcePdfBytes = null;
-  State.sourcePdfBytes = null;
-  state.pdfFileName = '';
-  State.pdfFileName = '';
-  state.pdfJsDoc = null;
-  State.pdfJsDoc = null;
+  // 1. KEEP loaded source file(s) & pages intact — restore each page's uncropped 100% dimensions, 0° rot & 1× qty
+  const loadedPages = Array.isArray(State.pdfPages) ? State.pdfPages : [];
+  loadedPages.forEach(p => {
+    p.customCropMarginsMm = { top: 0, right: 0, bottom: 0, left: 0 };
+    if (p.baseClipBoxPt) {
+      p.clipBoxPt = { ...p.baseClipBoxPt };
+    }
+    const origW = Math.max(5, Number(p.nativeWidth) || Number(p._origWidthMm) || Number(p.widthMm) || 148);
+    const origH = Math.max(5, Number(p.nativeHeight) || Number(p._origHeightMm) || Number(p.heightMm) || 210);
+    p._origWidthMm = origW;
+    p._origHeightMm = origH;
+    p.width = origW;
+    p.height = origH;
+    p.widthMm = origW;
+    p.heightMm = origH;
+    p.aspectRatio = origW / Math.max(0.1, origH);
+    p.rotation = 0;
+    p.copies = 1;
+    p.qty = 1;
+  });
+
+  if (loadedPages.length > 0) {
+    const first = loadedPages[0];
+    State.sourcePageWidth = first.widthMm;
+    State.sourcePageHeight = first.heightMm;
+    State.originalPageWidth = first.widthMm;
+    State.originalPageHeight = first.heightMm;
+    State._uploadedOrigW = first.widthMm;
+    State._uploadedOrigH = first.heightMm;
+    if (!State.product) State.product = {};
+    State.product.width = first.widthMm;
+    State.product.height = first.heightMm;
+    if (window.state) {
+      state.sourcePageWidth = first.widthMm;
+      state.sourcePageHeight = first.heightMm;
+      state.originalPageWidth = first.widthMm;
+      state.originalPageHeight = first.heightMm;
+      if (!state.product) state.product = {};
+      state.product.width = first.widthMm;
+      state.product.height = first.heightMm;
+    }
+    const wIn = document.getElementById('inputPageWidth');
+    const hIn = document.getElementById('inputPageHeight');
+    if (wIn) wIn.value = first.widthMm;
+    if (hIn) hIn.value = first.heightMm;
+    if (typeof window.refreshProductRefRatio === 'function') {
+      window.refreshProductRefRatio(first.widthMm, first.heightMm);
+    }
+  }
+
+  // Clear bitmap & contour caches so uncropped source artwork re-renders cleanly
+  if (typeof _bitmapLruMap !== 'undefined') _bitmapLruMap.clear();
+  if (typeof _failedRenderPages !== 'undefined') _failedRenderPages.clear();
+  if (typeof _renderingPages !== 'undefined') _renderingPages.clear();
   state.pageRenderCache = {};
   State.pageRenderCache = {};
   state.pageRenderInProgress = {};
   State.pageRenderInProgress = {};
-  state.hasMixedSizes = false;
-  State.hasMixedSizes = false;
+  State.cachedContourPoints = null;
+  state.cachedContourPoints = null;
+  state._lastContourKey = null;
+
+  // 2. Reset all imposition, transform, grid, gutter, margin, bleed & marks settings to clean defaults
   state.combinationLayout = null;
   State.combinationLayout = null;
   state.manualSlots = {};
@@ -14766,8 +14806,8 @@ window.performFullReset = function(e) {
   State.customRotations = {};
   state.itemRotations = {};
   State.itemRotations = {};
-  state.slots = [];
-  State.slots = [];
+  state.isManualLocked = false;
+  State.isManualLocked = false;
   state.selectedSlots = [];
   state.selectedSlotId = null;
   state.isDraggingGroup = false;
@@ -14779,27 +14819,83 @@ window.performFullReset = function(e) {
   State.pageRotation = 0;
   state.pageRotated = false;
   State.pageRotated = false;
+
   state.cols = 1;
   State.cols = 1;
   state.rows = 1;
   State.rows = 1;
+  state.gutterX = 2;
+  State.gutterX = 2;
+  state.gutterY = 2;
+  State.gutterY = 2;
+  state.marginTop = 5;
+  State.marginTop = 5;
+  state.marginBottom = 5;
+  State.marginBottom = 5;
+  state.marginSide = 5;
+  State.marginSide = 5;
+  if (State.margins) {
+    State.margins.top = 5; State.margins.bottom = 5; State.margins.left = 5; State.margins.right = 5;
+    State.margins.centerOnSheet = true;
+  }
+  if (state.margins) {
+    state.margins.top = 5; state.margins.bottom = 5; state.margins.left = 5; state.margins.right = 5;
+    state.margins.centerOnSheet = true;
+  }
+  state.autoCenter = true;
+  State.autoCenter = true;
+  state.backOffsetX = 0;
+  State.backOffsetX = 0;
+  state.backOffsetY = 0;
+  State.backOffsetY = 0;
+
+  state.bleedMm = 2;
+  State.bleedMm = 2;
+  State.bleedTop = 2; State.bleedBottom = 2; State.bleedLeft = 2; State.bleedRight = 2;
+  state.autoBleed = false;
+  State.autoBleed = false;
+  state.bleedArtwork = false;
+  State.bleedArtwork = false;
+  State.asymmetricBleed = false;
+
+  State.cropMarks = true;
+  State.guillotineMarks = false;
+  State.outerPerimeterMarks = false;
+  State.colorBars = false;
+  State.cropStyle = 'corner';
+  State.cropLength = 5;
+  State.cropOffset = 2;
+
   state.duplicatePages = false;
   State.duplicatePages = false;
-  state.totalSheets = 1;
-  State.totalSheets = 1;
-  state.totalPagesCount = 1;
   state.currentSheetIndex = 0;
   State.currentSheetIndex = 0;
   state.currentSheet = 1;
   State.currentSheet = 1;
   state.currentSide = 'front';
   State.currentSide = 'front';
-  const colIn = document.getElementById('inputCols') || document.getElementById('gridCols');
-  const rowIn = document.getElementById('inputRows') || document.getElementById('gridRows');
-  if (colIn) colIn.value = 1;
-  if (rowIn) rowIn.value = 1;
-  const chkDup = document.getElementById('checkDuplicatePages');
-  if (chkDup) chkDup.checked = false;
+
+  // Sync sidebar DOM inputs to defaults
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = v; };
+  setVal('inputCols', 1);
+  setVal('inputRows', 1);
+  setVal('gutterX', 2);
+  setVal('gutterY', 2);
+  setVal('inputMarginTop', 5);
+  setVal('inputMarginSide', 5);
+  setVal('inputBackOffsetX', 0);
+  setVal('inputBackOffsetY', 0);
+  setVal('inputBleed', 2);
+  setVal('marksStyle', 'corner');
+  setChk('checkAutoCenter', true);
+  setChk('checkDuplicatePages', false);
+  setChk('checkAutoBleed', false);
+  setChk('checkBleedArtwork', false);
+  setChk('checkCropMarks', true);
+  setChk('checkGuillotineMarks', false);
+  setChk('checkOuterPerimeter', false);
+  setChk('checkColorBars', false);
   const rotBadge = document.getElementById('pageRotationBadge');
   if (rotBadge) rotBadge.textContent = '0°';
 
@@ -14807,19 +14903,19 @@ window.performFullReset = function(e) {
     window.toggleGridLock(false);
   }
 
-  // 2. Reset mode from Manual back to clean Sequential
+  // 3. Reset imposition mode to clean Sequential and recalculate with loaded file intact
   state.impositionMode = 'sequential';
   State.impositionMode = 'sequential';
   State.mode = 'sequential';
   const modeSelect = document.getElementById('impositionMode') || document.getElementById('selectMode') || document.querySelector('select[name="impositionMode"]');
   if (modeSelect) modeSelect.value = 'sequential';
 
-  // 3. Keep slots cleared and reset sheet counters/UI
   if (typeof recalculateImposition === 'function') recalculateImposition();
   if (typeof updateStatusBadge === 'function') updateStatusBadge();
   if (typeof updateSheetNavigationUI === 'function') updateSheetNavigationUI();
   if (typeof updateSideButtonsUI === 'function') updateSideButtonsUI();
   if (typeof renderPageList === 'function') renderPageList();
+  if (typeof ensureVisibleSheetPagesRendered === 'function') ensureVisibleSheetPagesRendered();
 
   // 4. Reset viewport pan & zoom (Fit Sheet)
   state.panX = 0;
@@ -15583,8 +15679,8 @@ setTimeout(() => {
       lt: 'Apkirpti nereikalingus baltus kraštus arba pakoreguoti šaltinio CropBox prieš impoziciją.'
     },
     '#btnResetAll': {
-      en: 'Clear the current sheet and reset layout settings to defaults.',
-      lt: 'Išvalyti dabartinį lanką ir atstatyti pradinius išdėstymo nustatymus.'
+      en: 'Reset layout, crop, scale, rotation, and quantities to clean defaults while keeping the loaded file(s).',
+      lt: 'Atstatyti išdėstymą, apkarpymą, mastelį, pasukimą ir kiekius į pradinius, išlaikant įkeltą failą.'
     },
     '#btnSideFront': {
       en: 'Preview the Front side of the print sheet.',
