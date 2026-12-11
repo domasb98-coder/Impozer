@@ -11573,7 +11573,8 @@ function setupEventListeners() {
         state.marks.style = this.value;
         State.cropStyle = this.value;
         if (typeof updateSheetNavigationUI === 'function') updateSheetNavigationUI();
-        if (typeof renderCanvas === 'function') renderCanvas();
+        if (typeof renderImpositionCanvas === 'function') renderImpositionCanvas();
+        else if (typeof renderCanvas === 'function') renderCanvas();
       };
     }
   }
@@ -13110,6 +13111,9 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
       : Boolean(state.marksMinimal && !state.marksEachItem && !state.individualMarks);
 
     const weightPt = Number(State.cropWeight) || 0.25;
+    const markStyle = (typeof window.getNormalizedMarkStyle === 'function')
+      ? window.getNormalizedMarkStyle()
+      : (State.cropStyle || state.marks?.style || 'corner');
 
     function drawSeg(x1, y1, x2, y2, overrideWeightPt = weightPt) {
       if (isPdf && pdfPage && rgb) {
@@ -13132,6 +13136,68 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
       }
     }
 
+    function drawCircleMark(cx, cy, rMm, overrideWeightPt = weightPt) {
+      if (isPdf && pdfPage && rgb) {
+        const sheetH = Number(state.sheet?.height || State.sheetHeight) || 450;
+        pdfPage.drawCircle({
+          x: cx * ptPerMm,
+          y: (sheetH - cy) * ptPerMm,
+          size: rMm * ptPerMm,
+          borderColor: rgb(0, 0, 0),
+          borderWidth: overrideWeightPt
+        });
+      } else if (ctx) {
+        ctx.save();
+        ctx.strokeStyle = State.markInking === 'k100' ? '#18181b' : '#000000';
+        ctx.lineWidth = Math.max(0.25, overrideWeightPt) / (state.zoom || 1);
+        ctx.beginPath();
+        ctx.arc(cx, cy, rMm, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    function drawStyledTick(x1, y1, x2, y2, overrideWeightPt = weightPt) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-4) return;
+      const ux = dx / len;
+      const uy = dy / len;
+      const px = -uy;
+      const py = ux;
+
+      if (markStyle === 'dashed') {
+        const dashMm = 1.2, gapMm = 0.8;
+        let d = 0;
+        while (d < len - 0.05) {
+          const dEnd = Math.min(len, d + dashMm);
+          drawSeg(x1 + ux * d, y1 + uy * d, x1 + ux * dEnd, y1 + uy * dEnd, overrideWeightPt);
+          d += dashMm + gapMm;
+        }
+        return;
+      }
+
+      if (markStyle === 'line') {
+        const extLen = len * 1.45;
+        drawSeg(x1, y1, x1 + ux * extLen, y1 + uy * extLen, overrideWeightPt);
+        return;
+      }
+
+      // Base tick (used by corner, cross, t-shape, japanese, target)
+      drawSeg(x1, y1, x2, y2, overrideWeightPt);
+
+      if (markStyle === 'cross') {
+        const mx = (x1 + x2) / 2;
+        const my = (y1 + y2) / 2;
+        const halfBar = Math.min(1.5, len * 0.32);
+        drawSeg(mx - px * halfBar, my - py * halfBar, mx + px * halfBar, my + py * halfBar, overrideWeightPt);
+      } else if (markStyle === 't-shape') {
+        const halfCap = Math.min(1.6, len * 0.34);
+        drawSeg(x2 - px * halfCap, y2 - py * halfCap, x2 + px * halfCap, y2 + py * halfCap, overrideWeightPt);
+      }
+    }
+
     // 5. Exterior horizontal ticks on Left/Right perimeter + Uniform or Per-Strip vertical ticks
     const useBleedOrigin = (State.cropOffsetOrigin === 'bleed') || (!isPdf && Boolean(State.bleedArtwork));
     const effBleedLeft = useBleedOrigin ? outerBleedLeft : 0;
@@ -13150,9 +13216,9 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
 
     uniqueY.forEach(cutY => {
       // Left margin tick (extending leftward)
-      drawSeg(leftStartX, cutY, leftStartX - cropLength, cutY);
+      drawStyledTick(leftStartX, cutY, leftStartX - cropLength, cutY);
       // Right margin tick (extending rightward)
-      drawSeg(rightStartX, cutY, rightStartX + cropLength, cutY);
+      drawStyledTick(rightStartX, cutY, rightStartX + cropLength, cutY);
     });
 
     if (isMinimal || allStripsShareSameX) {
@@ -13161,20 +13227,20 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
         : (strips[0]?.xEdges || dedupeCoords([blockMinX, blockMaxX], 0.2));
 
       uniqueX.forEach(cutX => {
-        drawSeg(cutX, topStartY, cutX, topStartY - cropLength);
-        drawSeg(cutX, bottomStartY, cutX, bottomStartY + cropLength);
+        drawStyledTick(cutX, topStartY, cutX, topStartY - cropLength);
+        drawStyledTick(cutX, bottomStartY, cutX, bottomStartY + cropLength);
       });
     } else {
       // Mixed-size Guillotine Cuts + Per-Strip Crop Marks:
       // 1. Top outer margin: ONLY topmost row's vertical X cut lines (no barcode clutter)
       const topRowX = dedupeCoords(strips[0]?.xEdges || [blockMinX, blockMaxX], 0.1);
       topRowX.forEach(cutX => {
-        drawSeg(cutX, topStartY, cutX, topStartY - cropLength);
+        drawStyledTick(cutX, topStartY, cutX, topStartY - cropLength);
       });
       // 2. Bottom outer margin: ONLY bottommost row's vertical X cut lines
       const botRowX = dedupeCoords(strips[strips.length - 1]?.xEdges || [blockMinX, blockMaxX], 0.1);
       botRowX.forEach(cutX => {
-        drawSeg(cutX, bottomStartY, cutX, bottomStartY + cropLength);
+        drawStyledTick(cutX, bottomStartY, cutX, bottomStartY + cropLength);
       });
       // 3. Inner strip edges: clipped per-item vertical trim ticks that fit strictly inside the strip gutter (never overlapping artwork)
       for (let si = 0; si < strips.length; si++) {
@@ -13187,7 +13253,7 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
             const tLen = Math.min(cropLength, Math.max(0.4, halfGap - Math.min(cropOffset, halfGap * 0.35)));
             const tOff = Math.max(0.15, halfGap - tLen);
             const yStart = st.minY - tOff;
-            stX.forEach(cutX => drawSeg(cutX, yStart, cutX, yStart - tLen, 0.25));
+            stX.forEach(cutX => drawStyledTick(cutX, yStart, cutX, yStart - tLen, 0.25));
           }
         }
         if (si < strips.length - 1) {
@@ -13197,10 +13263,45 @@ window._authoritativeDrawCropMarks = function(ctx, isPdf = false, pdfPage = null
             const tLen = Math.min(cropLength, Math.max(0.4, halfGap - Math.min(cropOffset, halfGap * 0.35)));
             const tOff = Math.max(0.15, halfGap - tLen);
             const yStart = st.maxY + tOff;
-            stX.forEach(cutX => drawSeg(cutX, yStart, cutX, yStart + tLen, 0.25));
+            stX.forEach(cutX => drawStyledTick(cutX, yStart, cutX, yStart + tLen, 0.25));
           }
         }
       }
+    }
+
+    // 6. Style-specific outer registration / Japanese Tombo double bleed+trim extras
+    if (markStyle === 'japanese') {
+      const jpGap = Math.max(1.5, baseBleed || 2);
+      // Parallel bleed-line ticks outside the 4 block perimeter edges (authentic Tombo double marks)
+      drawSeg(leftStartX, blockMinY - jpGap, leftStartX - cropLength, blockMinY - jpGap);
+      drawSeg(rightStartX, blockMinY - jpGap, rightStartX + cropLength, blockMinY - jpGap);
+      drawSeg(leftStartX, blockMaxY + jpGap, leftStartX - cropLength, blockMaxY + jpGap);
+      drawSeg(rightStartX, blockMaxY + jpGap, rightStartX + cropLength, blockMaxY + jpGap);
+      drawSeg(blockMinX - jpGap, topStartY, blockMinX - jpGap, topStartY - cropLength);
+      drawSeg(blockMaxX + jpGap, topStartY, blockMaxX + jpGap, topStartY - cropLength);
+      drawSeg(blockMinX - jpGap, bottomStartY, blockMinX - jpGap, bottomStartY + cropLength);
+      drawSeg(blockMaxX + jpGap, bottomStartY, blockMaxX + jpGap, bottomStartY + cropLength);
+      // Corner connecting bridges between trim and bleed marks
+      drawSeg(leftStartX - cropLength, blockMinY, leftStartX - cropLength, blockMinY - jpGap);
+      drawSeg(rightStartX + cropLength, blockMinY, rightStartX + cropLength, blockMinY - jpGap);
+      drawSeg(leftStartX - cropLength, blockMaxY, leftStartX - cropLength, blockMaxY + jpGap);
+      drawSeg(rightStartX + cropLength, blockMaxY, rightStartX + cropLength, blockMaxY + jpGap);
+    } else if (markStyle === 'target') {
+      const rMm = Math.min(2.2, Math.max(1.2, cropLength * 0.42));
+      const armMm = rMm * 1.5;
+      const midX = (blockMinX + blockMaxX) / 2;
+      const midY = (blockMinY + blockMaxY) / 2;
+      const targets = [
+        { x: midX, y: topStartY - cropLength * 0.5 },
+        { x: midX, y: bottomStartY + cropLength * 0.5 },
+        { x: leftStartX - cropLength * 0.5, y: midY },
+        { x: rightStartX + cropLength * 0.5, y: midY }
+      ];
+      targets.forEach(t => {
+        drawCircleMark(t.x, t.y, rMm);
+        drawSeg(t.x - armMm, t.y, t.x + armMm, t.y);
+        drawSeg(t.x, t.y - armMm, t.x, t.y + armMm);
+      });
     }
   }, null, 'drawCropMarks');
 };

@@ -1486,6 +1486,93 @@ async function run() {
     });
     record('Squares (Summa OPOS) Marks & Quiet Zone', summaSquaresCheck.ok, `canvasBlack=${summaSquaresCheck.canvasBlack}, noCrosshair=${summaSquaresCheck.noCrosshair}, clear=${summaSquaresCheck.clearMm}mm, pdfSquares=${summaSquaresCheck.pdfSquares}, pdfCircles=${summaSquaresCheck.pdfCircles}`);
 
+    // 5e11. Marks Style Selector Wiring & Canvas/PDF Parity (all 7 options + unchecked guard)
+    const marksStyleCheck = await page.evaluate(() => {
+      const sel = document.getElementById('marksStyle');
+      const chk = document.getElementById('checkCropMarks');
+      if (!sel || !chk) return { ok: false, reason: 'missing DOM controls' };
+
+      const prevStyle = sel.value;
+      const prevChecked = chk.checked;
+      chk.checked = true;
+      State.cropMarks = true;
+      State.cropLength = 5;
+      State.cropOffset = 2;
+      if (state.marks) { state.marks.length = 5; state.marks.offset = 2; }
+
+      const testSlots = [
+        { x: 20, y: 20, width: 90, height: 50, col: 0, row: 0, page: 1, deleted: false },
+        { x: 114, y: 20, width: 90, height: 50, col: 1, row: 0, page: 1, deleted: false }
+      ];
+
+      const stats = {};
+      const opts = Array.from(sel.options).map(o => o.value);
+      let allParity = true;
+      let allStateSync = true;
+
+      for (const val of opts) {
+        sel.value = val;
+        sel.dispatchEvent(new Event('change'));
+        if (State.cropStyle !== val || window.getNormalizedMarkStyle() !== val) allStateSync = false;
+
+        // Canvas spy
+        let cLines = 0, cArcs = 0, cLen = 0, lx = 0, ly = 0;
+        const spyCtx = {
+          save() {}, restore() {}, beginPath() {}, stroke() {},
+          moveTo(x, y) { lx = x; ly = y; },
+          lineTo(x, y) { cLines++; cLen += Math.hypot(x - lx, y - ly); lx = x; ly = y; },
+          arc() { cArcs++; }
+        };
+        window.drawCropMarks(spyCtx, false, null, null, testSlots);
+
+        // PDF spy
+        let pLines = 0, pCircles = 0, pLen = 0;
+        const spyPdf = {
+          drawLine(o) { pLines++; pLen += Math.hypot(o.end.x - o.start.x, o.end.y - o.start.y); },
+          drawCircle() { pCircles++; }
+        };
+        window.drawCropMarks(null, true, spyPdf, PDFLib.rgb, testSlots);
+
+        if (cLines !== pLines || cArcs !== pCircles) allParity = false;
+        stats[val] = { cLines, cArcs, cLen: +cLen.toFixed(1), pLines, pCircles };
+      }
+
+      // Guard: unchecked Crop Marks must draw 0 marks even after changing Marks Style
+      chk.checked = false;
+      State.cropMarks = false;
+      sel.value = 'target';
+      sel.dispatchEvent(new Event('change'));
+      let offCount = 0;
+      window.drawCropMarks({ save() {}, restore() {}, beginPath() {}, stroke() {}, moveTo() {}, lineTo() { offCount++; }, arc() { offCount++; } }, false, null, null, testSlots);
+
+      // Restore
+      chk.checked = prevChecked;
+      State.cropMarks = prevChecked;
+      sel.value = prevStyle || 'corner';
+      sel.dispatchEvent(new Event('change'));
+
+      const base = stats.corner?.cLines || 0;
+      const distinctOk = (
+        base > 0 &&
+        stats.line?.cLen > stats.corner.cLen * 1.3 &&
+        stats.cross?.cLines === base * 2 &&
+        stats['t-shape']?.cLines === base * 2 &&
+        stats.japanese?.cLines === base + 12 &&
+        stats.target?.cArcs === 4 &&
+        stats.dashed?.cLines > base * 2 &&
+        offCount === 0
+      );
+
+      return {
+        ok: opts.length === 7 && allStateSync && allParity && distinctOk,
+        count: opts.length,
+        parity: allParity,
+        distinctOk,
+        summary: opts.map(k => `${k}:${stats[k].cLines}/${stats[k].cArcs}`).join(',')
+      };
+    });
+    record('Marks Style Selector Parity', marksStyleCheck.ok, `styles=${marksStyleCheck.count}, parity=${marksStyleCheck.parity}, distinct=${marksStyleCheck.distinctOk} (${marksStyleCheck.summary})`);
+
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
       const tc = document.getElementById('toastContainer');
