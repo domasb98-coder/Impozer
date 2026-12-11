@@ -6752,6 +6752,51 @@ window.buildAutoBleedCanvas = function(cachedImg, bleedObj, trimWMm, trimHMm, is
         }
       }
 
+      // Filter out micro-components (small text glyphs, punctuation, hairlines) from EDT seeds
+      // so By Object Shape Auto-Bleed never explodes small black text into solid circular blobs.
+      if (solidCount > 0) {
+        const compVisited = new Uint8Array(nPx);
+        const compQueue = new Int32Array(nPx);
+        const effPxPerMmX = Math.max(0.1, pxPerMmX * edtScale);
+        const effPxPerMmY = Math.max(0.1, pxPerMmY * edtScale);
+        const pxAreaMm2 = 1 / (effPxPerMmX * effPxPerMmY);
+        let keptSolidCount = 0;
+        for (let i = 0; i < nPx; i++) {
+          if (solidMask[i] !== 1 || compVisited[i]) continue;
+          let qh = 0, qt = 0;
+          compQueue[qt++] = i;
+          compVisited[i] = 1;
+          let minX = ew, maxX = 0, minY = eh, maxY = 0;
+          while (qh < qt) {
+            const cur = compQueue[qh++];
+            const cx = cur % ew;
+            const cy = (cur / ew) | 0;
+            if (cx < minX) minX = cx;
+            if (cx > maxX) maxX = cx;
+            if (cy < minY) minY = cy;
+            if (cy > maxY) maxY = cy;
+            if (cx > 0 && solidMask[cur - 1] === 1 && !compVisited[cur - 1]) { compVisited[cur - 1] = 1; compQueue[qt++] = cur - 1; }
+            if (cx < ew - 1 && solidMask[cur + 1] === 1 && !compVisited[cur + 1]) { compVisited[cur + 1] = 1; compQueue[qt++] = cur + 1; }
+            if (cy > 0 && solidMask[cur - ew] === 1 && !compVisited[cur - ew]) { compVisited[cur - ew] = 1; compQueue[qt++] = cur - ew; }
+            if (cy < eh - 1 && solidMask[cur + ew] === 1 && !compVisited[cur + ew]) { compVisited[cur + ew] = 1; compQueue[qt++] = cur + ew; }
+          }
+          const compWmm = (maxX - minX + 1) / effPxPerMmX;
+          const compHmm = (maxY - minY + 1) / effPxPerMmY;
+          const compAreaMm2 = qt * pxAreaMm2;
+          const isLargeObject = (Math.max(compWmm, compHmm) >= 8.0 && compAreaMm2 >= 25.0);
+          if (!isLargeObject) {
+            for (let k = 0; k < qt; k++) solidMask[compQueue[k]] = 0;
+          } else {
+            keptSolidCount += qt;
+          }
+        }
+        solidCount = keptSolidCount;
+        if (strippedWhiteBg && solidCount === 0) {
+          strippedWhiteBg = false;
+          strippedOverlayCanvas = null;
+        }
+      }
+
       // Erode solid mask inward by 1px to avoid sampling dark shadow-blended anti-aliased edge pixels
       const seedMask = new Uint8Array(nPx);
       let seedCount = 0;
@@ -6922,6 +6967,9 @@ window.buildAutoBleedCanvas = function(cachedImg, bleedObj, trimWMm, trimHMm, is
           octx.clearRect(0, 0, cw, ch);
           octx.drawImage(workCanvas, 0, 0, cw, ch);
         }
+      } else {
+        wctx.clearRect(0, 0, ew, eh);
+        if (edtScale !== 1) octx.clearRect(0, 0, cw, ch);
       }
     }
   } else {
@@ -12868,7 +12916,7 @@ window.traceAlphaContour = function(imgOrCanvas, opts = {}) {
             const dev = Math.abs(Math.hypot(mmPts[i].x - cxMm, mmPts[i].y - cyMm) - meanR);
             if (dev > maxDev) maxDev = dev;
           }
-          if (meanR >= 2 && maxDev < Math.max(0.35, meanR * 0.015)) {
+          if (meanR >= 4 && maxDev < Math.max(0.35, meanR * 0.015)) {
             const ncx = cxMm / widthMm;
             const ncy = cyMm / heightMm;
             const nrx = meanR / widthMm;

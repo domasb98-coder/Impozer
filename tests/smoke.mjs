@@ -1573,6 +1573,110 @@ async function run() {
     });
     record('Marks Style Selector Parity', marksStyleCheck.ok, `styles=${marksStyleCheck.count}, parity=${marksStyleCheck.parity}, distinct=${marksStyleCheck.distinctOk} (${marksStyleCheck.summary})`);
 
+    // 5e12. Small Black Text Label + By Object Shape (Alpha/Contour): zero solid black blobs in Preview & PDF Export
+    const smallTextBlobCheck = await page.evaluate(async () => {
+      const mmToPt = 72 / 25.4;
+      const wMm = 120, hMm = 70, pxPerMm = 4;
+      const cw = wMm * pxPerMm, ch = hMm * pxPerMm;
+
+      const countDark = (canvas) => {
+        const d = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+        let n = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3] > 200 && d[i] < 60 && d[i + 1] < 60 && d[i + 2] < 60) n++;
+        }
+        return n;
+      };
+
+      const makeTextLabel = (bgColor) => {
+        const c = document.createElement('canvas');
+        c.width = cw; c.height = ch;
+        const ctx = c.getContext('2d');
+        if (bgColor) { ctx.fillStyle = bgColor; ctx.fillRect(0, 0, cw, ch); }
+        ctx.fillStyle = '#000000';
+        ctx.font = 'bold 14px sans-serif';
+        ctx.fillText('LOT 2026-12  NET WT 250g  BEST BEFORE 12/2027', 36, 90);
+        ctx.fillText('Ingredients: water, sea salt, organic spices.', 36, 130);
+        ctx.fillText('Store in a cool dry place. Made in Lithuania.', 36, 170);
+        return c;
+      };
+
+      State.cutContourEnabled = true;
+      State.contourMode = 'shape';
+      State.autoBleed = true;
+      State.bleedArtwork = true;
+      State.bleedMm = 2;
+      State.cutOffsetMm = 2;
+
+      const bleedObj = { top: 2, right: 2, bottom: 2, left: 2 };
+      const cTrans = makeTextLabel(null);
+      const origTransDark = countDark(cTrans);
+      const bledTrans = window.buildAutoBleedCanvas(cTrans, bleedObj, wMm, hMm, true, 888, true);
+      const transRatio = bledTrans ? (countDark(bledTrans) / Math.max(1, origTransDark)) : 99;
+
+      const cWhite = makeTextLabel('#ffffff');
+      const origWhiteDark = countDark(cWhite);
+      const bledWhite = window.buildAutoBleedCanvas(cWhite, bleedObj, wMm, hMm, true, 889, true);
+      const whiteRatio = bledWhite ? (countDark(bledWhite) / Math.max(1, origWhiteDark)) : 99;
+
+      // Full PDF export check with small black text on 120x70mm page
+      const doc = await PDFLib.PDFDocument.create();
+      const pg = doc.addPage([wMm * mmToPt, hMm * mmToPt]);
+      pg.drawText('LOT 2026-12 NET WT 250g', { x: 15 * mmToPt, y: 40 * mmToPt, size: 9, color: PDFLib.rgb(0, 0, 0) });
+      pg.drawText('Store in a cool dry place.', { x: 15 * mmToPt, y: 28 * mmToPt, size: 9, color: PDFLib.rgb(0, 0, 0) });
+      const file = new File([await doc.save()], '10_small_text_label_120x70.pdf', { type: 'application/pdf' });
+      await window.handleFileUpload([file]);
+      document.getElementById('importCropModal')?.classList.add('hidden');
+      if (!State.pageRenderCache[1] && typeof _executeRenderPdfPage === 'function') {
+        await _executeRenderPdfPage(1);
+      }
+
+      State.sheetPreset = 'SRA3'; State.sheetWidth = 320; State.sheetHeight = 450;
+      State.bleedMm = 2; State.cutContourEnabled = true; State.contourMode = 'shape'; State.cutOffsetMm = 2;
+      State.autoBleed = true; State.bleedArtwork = true;
+      State.cutExportMode = 'combined';
+      const selExport = document.getElementById('selectCutExportMode');
+      if (selExport) selExport.value = 'combined';
+      if (typeof recalculateImposition === 'function') recalculateImposition();
+
+      const embeddedPngs = [];
+      const origEmbedPng = PDFLib.PDFDocument.prototype.embedPng;
+      PDFLib.PDFDocument.prototype.embedPng = function(bytes) {
+        embeddedPngs.push(bytes);
+        return origEmbedPng.call(this, bytes);
+      };
+      let capturedBlob = null;
+      const origDl = window.triggerRealDownload;
+      window.triggerRealDownload = (blob) => { capturedBlob = blob; };
+      try {
+        await window.downloadImpositionPDF();
+      } finally {
+        PDFLib.PDFDocument.prototype.embedPng = origEmbedPng;
+        window.triggerRealDownload = origDl;
+        State.cutContourEnabled = false;
+        State.cutOffsetMm = 0;
+        State.cutExportMode = '2page';
+        if (selExport) selExport.value = '2page';
+      }
+
+      let pdfDarkFrac = 0;
+      if (embeddedPngs.length > 0) {
+        const bmp = await createImageBitmap(new Blob([embeddedPngs[0]], { type: 'image/png' }));
+        const ec = document.createElement('canvas');
+        ec.width = bmp.width; ec.height = bmp.height;
+        ec.getContext('2d').drawImage(bmp, 0, 0);
+        pdfDarkFrac = countDark(ec) / Math.max(1, ec.width * ec.height);
+      }
+
+      return {
+        ok: transRatio <= 1.2 && whiteRatio <= 1.2 && !!capturedBlob && pdfDarkFrac < 0.03,
+        transRatio: +transRatio.toFixed(2),
+        whiteRatio: +whiteRatio.toFixed(2),
+        pdfDarkPct: +(pdfDarkFrac * 100).toFixed(2)
+      };
+    });
+    record('Small Text No Black Blobs (By Object Shape)', smallTextBlobCheck.ok, `transRatio=${smallTextBlobCheck.transRatio}x, whiteRatio=${smallTextBlobCheck.whiteRatio}x, pdfDark=${smallTextBlobCheck.pdfDarkPct}%`);
+
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {
       const tc = document.getElementById('toastContainer');
