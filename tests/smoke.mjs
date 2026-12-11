@@ -2113,7 +2113,7 @@ async function run() {
     });
     record('Sidebar Dropdowns Single-Line Truncation', selectTruncCheck.ok, `checked=${selectTruncCheck.checked}, bad=${selectTruncCheck.bad || 'none'}`);
 
-    // 5e20. Crop Modal Live WxH Readout, Target Size Inputs & Apply
+    // 5e20. Crop Modal Separate Cropping & Output Size (Scale Up/Down + 100% Reset + Apply)
     const cropModalCheck = await page.evaluate(async () => {
       const mmToPt = 72 / 25.4;
       const doc = await PDFLib.PDFDocument.create();
@@ -2129,32 +2129,48 @@ async function run() {
       const elW = document.getElementById('cropResultW');
       const elH = document.getElementById('cropResultH');
       const elLeft = document.getElementById('cropMarginLeft');
+      const elRight = document.getElementById('cropMarginRight');
       const btnLock = document.getElementById('btnLockCropAspect');
+      const btnReset100 = document.getElementById('btnCropOutputReset');
       const btnApply = document.getElementById('btnApplyImportCrop');
 
       const initOk = Boolean(modal && !modal.classList.contains('hidden')) &&
+        btnLock?.getAttribute('aria-pressed') === 'true' &&
         Math.abs(Number(elW?.value) - 120) < 0.5 && Math.abs(Number(elH?.value) - 80) < 0.5 &&
         Boolean(badge?.textContent.includes('120.0 × 80.0 mm'));
 
-      // Adjust left margin by 10mm -> live width becomes 110mm
+      // 1. Edit Crop Margin Left = 10mm -> cropped & synced Output Size becomes 110x80
       if (elLeft) { elLeft.value = '10'; elLeft.dispatchEvent(new Event('input', { bubbles: true })); }
-      const marginOk = Math.abs(Number(elW?.value) - 110) < 0.5 && Boolean(badge?.textContent.includes('110.0 × 80.0 mm'));
+      const marginOk = Math.abs(Number(elW?.value) - 110) < 0.5 && Math.abs(Number(elH?.value) - 80) < 0.5 &&
+        Boolean(badge?.textContent.includes('110.0 × 80.0 mm'));
 
-      // Lock aspect (110:80) and set target width to 88mm -> height scales proportionally to 64mm
-      btnLock?.click();
-      if (elW) { elW.value = '88'; elW.dispatchEvent(new Event('input', { bubbles: true })); elW.dispatchEvent(new Event('change', { bubbles: true })); }
-      const targetOk = Math.abs(Number(elW?.value) - 88) < 0.5 && Math.abs(Number(elH?.value) - 64) < 0.5 &&
-        Boolean(badge?.textContent.includes('88.0 × 64.0 mm'));
+      // 2. Scale UP Output Size to 220mm (larger than 120mm source!) -> Height=160, margins untouched (L=10, R=0)
+      if (elW) { elW.value = '220'; elW.dispatchEvent(new Event('input', { bubbles: true })); elW.dispatchEvent(new Event('change', { bubbles: true })); }
+      const scaleUpOk = Math.abs(Number(elW?.value) - 220) < 0.5 && Math.abs(Number(elH?.value) - 160) < 0.5 &&
+        Math.abs(Number(elLeft?.value) - 10) < 0.2 && Math.abs(Number(elRight?.value) - 0) < 0.2;
 
-      // Apply & verify Layout tab Product Size + badge updated
+      // 3. Scale DOWN Output Size to 55mm -> Height=40, margins still untouched
+      if (elW) { elW.value = '55'; elW.dispatchEvent(new Event('input', { bubbles: true })); elW.dispatchEvent(new Event('change', { bubbles: true })); }
+      const scaleDownOk = Math.abs(Number(elW?.value) - 55) < 0.5 && Math.abs(Number(elH?.value) - 40) < 0.5 &&
+        Math.abs(Number(elLeft?.value) - 10) < 0.2 && Math.abs(Number(elRight?.value) - 0) < 0.2;
+
+      // 4. Click 100% reset -> returns to 110x80, then set final target 165x120 and Apply
+      btnReset100?.click();
+      const reset100Ok = Math.abs(Number(elW?.value) - 110) < 0.5 && Math.abs(Number(elH?.value) - 80) < 0.5;
+      if (elW) { elW.value = '165'; elW.dispatchEvent(new Event('input', { bubbles: true })); elW.dispatchEvent(new Event('change', { bubbles: true })); }
       btnApply?.click();
-      const appliedOk = Boolean(modal?.classList.contains('hidden')) &&
-        Math.abs(Number(State.sourcePageWidth) - 88) < 0.5 && Math.abs(Number(State.sourcePageHeight) - 64) < 0.5 &&
-        Boolean(document.getElementById('productAspectBadge')?.textContent.includes('88×64'));
 
-      return { ok: initOk && marginOk && targetOk && appliedOk, initOk, marginOk, targetOk, appliedOk };
+      const slot0 = window.getActiveSheetSlots ? window.getActiveSheetSlots()[0] : State.slots[0];
+      const appliedOk = Boolean(modal?.classList.contains('hidden')) &&
+        Math.abs(Number(State.sourcePageWidth) - 165) < 0.5 && Math.abs(Number(State.sourcePageHeight) - 120) < 0.5 &&
+        Math.abs(Number(document.getElementById('inputPageWidth')?.value) - 165) < 0.5 &&
+        Math.abs(Number(document.getElementById('inputPageHeight')?.value) - 120) < 0.5 &&
+        Boolean(document.getElementById('productAspectBadge')?.textContent.includes('165×120')) &&
+        Math.abs((slot0?.width || 0) - 165) < 0.5 && Math.abs((slot0?.height || 0) - 120) < 0.5;
+
+      return { ok: initOk && marginOk && scaleUpOk && scaleDownOk && reset100Ok && appliedOk, initOk, marginOk, scaleUpOk, scaleDownOk, reset100Ok, appliedOk };
     });
-    record('Crop Modal Live WxH Controls & Apply', cropModalCheck.ok, `init=${cropModalCheck.initOk}, margin=${cropModalCheck.marginOk}, target=${cropModalCheck.targetOk}, applied=${cropModalCheck.appliedOk}`);
+    record('Crop Modal Output Size (Scale) & Apply', cropModalCheck.ok, `init=${cropModalCheck.initOk}, margin=${cropModalCheck.marginOk}, up=${cropModalCheck.scaleUpOk}, down=${cropModalCheck.scaleDownOk}, r100=${cropModalCheck.reset100Ok}, applied=${cropModalCheck.appliedOk}`);
 
     // 5f. i18n EN/LT regression test
     await page.evaluate(() => {

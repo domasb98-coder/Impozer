@@ -569,15 +569,22 @@
   const elCounter = document.getElementById('cropPageCounter');
   const elAspectPreset = document.getElementById('cropAspectPreset');
   const btnLockAspect = document.getElementById('btnLockCropAspect');
-  let aspectLocked = false;
+  const btnOutputReset = document.getElementById('btnCropOutputReset');
+  let aspectLocked = false; // Crop handle aspect ratio (from Proportion/Ratio dropdown)
   let lockedRatio = 1;
+  let outputAspectLocked = true; // Output Size aspect lock (ON by default)
+  let outputCustom = false;
+  let outW_mm = 148, outH_mm = 210, outRatio = 148 / 210;
 
   function updateLockBtnUI() {
     if (!btnLockAspect) return;
-    btnLockAspect.className = aspectLocked
-      ? 'h-[26px] w-[26px] shrink-0 flex items-center justify-center bg-[#2680eb] text-white rounded-[4px] transition cursor-pointer'
+    btnLockAspect.textContent = outputAspectLocked ? '🔒' : '🔓';
+    btnLockAspect.setAttribute('aria-pressed', outputAspectLocked ? 'true' : 'false');
+    btnLockAspect.className = outputAspectLocked
+      ? 'h-[26px] w-[26px] shrink-0 flex items-center justify-center bg-[#2680eb] hover:bg-[#378ef0] text-white rounded-[4px] transition cursor-pointer'
       : 'h-[26px] w-[26px] shrink-0 flex items-center justify-center bg-[#1e1f22] hover:bg-white/[0.08] text-[#9ca3af] rounded-[4px] transition cursor-pointer';
   }
+  updateLockBtnUI();
 
   function applyTargetRatio(ratio) {
     if (!ratio || ratio <= 0) return;
@@ -603,13 +610,18 @@
 
   if (btnLockAspect) {
     btnLockAspect.addEventListener('click', () => {
-      aspectLocked = !aspectLocked;
-      if (aspectLocked) {
-        const cw = Math.max(5, baseW_mm - cropM.left - cropM.right);
-        const ch = Math.max(5, baseH_mm - cropM.top - cropM.bottom);
-        lockedRatio = cw / ch;
+      outputAspectLocked = !outputAspectLocked;
+      if (outputAspectLocked && outW_mm > 0 && outH_mm > 0) {
+        outRatio = outW_mm / outH_mm;
       }
       updateLockBtnUI();
+    });
+  }
+
+  if (btnOutputReset) {
+    btnOutputReset.addEventListener('click', () => {
+      outputCustom = false;
+      syncInputs();
     });
   }
 
@@ -618,11 +630,9 @@
       const val = e.target.value;
       if (val === 'free') {
         aspectLocked = false;
-        updateLockBtnUI();
         return;
       }
       aspectLocked = true;
-      updateLockBtnUI();
       if (val === 'orig') {
         applyTargetRatio(baseW_mm / Math.max(1, baseH_mm));
       } else {
@@ -635,9 +645,19 @@
   function syncInputs(skipEl = null) {
     const rw = Math.max(5, Math.round((baseW_mm - cropM.left - cropM.right) * 10) / 10);
     const rh = Math.max(5, Math.round((baseH_mm - cropM.top - cropM.bottom) * 10) / 10);
-    if (elW && skipEl !== elW) elW.value = rw;
-    if (elH && skipEl !== elH) elH.value = rh;
-    if (elLiveBadge) elLiveBadge.textContent = `${rw.toFixed(1)} × ${rh.toFixed(1)} mm`;
+    if (!outputCustom) {
+      outW_mm = rw;
+      outH_mm = rh;
+      outRatio = rw / Math.max(0.1, rh);
+    }
+    if (elW && skipEl !== elW) elW.value = outW_mm;
+    if (elH && skipEl !== elH) elH.value = outH_mm;
+    if (elLiveBadge) {
+      const isScaled = outputCustom && (Math.abs(outW_mm - rw) >= 0.05 || Math.abs(outH_mm - rh) >= 0.05);
+      elLiveBadge.textContent = isScaled
+        ? `${rw.toFixed(1)}×${rh.toFixed(1)} → ${outW_mm.toFixed(1)}×${outH_mm.toFixed(1)} mm`
+        : `${rw.toFixed(1)} × ${rh.toFixed(1)} mm`;
+    }
     if (elTop && skipEl !== elTop) elTop.value = Math.round(cropM.top * 10) / 10;
     if (elRight && skipEl !== elRight) elRight.value = Math.round(cropM.right * 10) / 10;
     if (elBottom && skipEl !== elBottom) elBottom.value = Math.round(cropM.bottom * 10) / 10;
@@ -718,6 +738,7 @@
     } else {
       cropM = { top: 0, right: 0, bottom: 0, left: 0 };
     }
+    outputCustom = false;
     clampMargins();
     syncInputs();
 
@@ -826,31 +847,33 @@
 
   if (elW) {
     elW.addEventListener('input', () => {
-      const valW = Math.max(5, Math.min(baseW_mm - cropM.left, parseFloat(elW.value) || 5));
-      cropM.right = Math.max(0, baseW_mm - cropM.left - valW);
-      if (aspectLocked && lockedRatio > 0) {
-        const valH = Math.max(5, Math.min(baseH_mm - cropM.top, valW / lockedRatio));
-        cropM.bottom = Math.max(0, baseH_mm - cropM.top - valH);
+      const parsed = parseFloat(elW.value);
+      if (!Number.isFinite(parsed) || parsed <= 0) return;
+      outputCustom = true;
+      outW_mm = Math.max(5, Math.min(3000, Math.round(parsed * 10) / 10));
+      if (outputAspectLocked && outRatio > 0) {
+        outH_mm = Math.max(5, Math.min(3000, Math.round((outW_mm / outRatio) * 10) / 10));
+      } else {
+        outRatio = outW_mm / Math.max(0.1, outH_mm);
       }
-      clampMargins();
       syncInputs(elW);
-      drawCropOverlay();
     });
-    elW.addEventListener('change', () => { syncInputs(); drawCropOverlay(); });
+    elW.addEventListener('change', () => { syncInputs(); });
   }
   if (elH) {
     elH.addEventListener('input', () => {
-      const valH = Math.max(5, Math.min(baseH_mm - cropM.top, parseFloat(elH.value) || 5));
-      cropM.bottom = Math.max(0, baseH_mm - cropM.top - valH);
-      if (aspectLocked && lockedRatio > 0) {
-        const valW = Math.max(5, Math.min(baseW_mm - cropM.left, valH * lockedRatio));
-        cropM.right = Math.max(0, baseW_mm - cropM.left - valW);
+      const parsed = parseFloat(elH.value);
+      if (!Number.isFinite(parsed) || parsed <= 0) return;
+      outputCustom = true;
+      outH_mm = Math.max(5, Math.min(3000, Math.round(parsed * 10) / 10));
+      if (outputAspectLocked && outRatio > 0) {
+        outW_mm = Math.max(5, Math.min(3000, Math.round((outH_mm * outRatio) * 10) / 10));
+      } else {
+        outRatio = outW_mm / Math.max(0.1, outH_mm);
       }
-      clampMargins();
       syncInputs(elH);
-      drawCropOverlay();
     });
-    elH.addEventListener('change', () => { syncInputs(); drawCropOverlay(); });
+    elH.addEventListener('change', () => { syncInputs(); });
   }
 
   [elTop, elRight, elBottom, elLeft].forEach(inp => {
@@ -903,6 +926,7 @@
 
   document.getElementById('btnResetImportCrop')?.addEventListener('click', () => {
     cropM = { top: 0, right: 0, bottom: 0, left: 0 };
+    outputCustom = false;
     syncInputs();
     drawCropOverlay();
   });
@@ -964,21 +988,37 @@
           };
         }
       }
-      const newW = Math.max(5, Math.round((pBaseW - cLeft - cRight) * 100) / 100);
-      const newH = Math.max(5, Math.round((pBaseH - cTop - cBottom) * 100) / 100);
-      p.width = newW;
-      p.height = newH;
-      p.widthMm = newW;
-      p.heightMm = newH;
-      p.aspectRatio = newW / Math.max(0.1, newH);
+      const croppedW = Math.max(5, Math.round((pBaseW - cLeft - cRight) * 100) / 100);
+      const croppedH = Math.max(5, Math.round((pBaseH - cTop - cBottom) * 100) / 100);
+      p._origWidthMm = croppedW;
+      p._origHeightMm = croppedH;
+      const finalW = outputCustom ? Math.max(5, Math.round(outW_mm * 100) / 100) : croppedW;
+      const finalH = outputCustom ? Math.max(5, Math.round(outH_mm * 100) / 100) : croppedH;
+      p.width = finalW;
+      p.height = finalH;
+      p.widthMm = finalW;
+      p.heightMm = finalH;
+      p.aspectRatio = finalW / Math.max(0.1, finalH);
     });
 
     const first = pages[0];
     if (first) {
       State.sourcePageWidth = first.widthMm;
       State.sourcePageHeight = first.heightMm;
-      State.originalPageWidth = first.widthMm;
-      State.originalPageHeight = first.heightMm;
+      State.originalPageWidth = first._origWidthMm || first.widthMm;
+      State.originalPageHeight = first._origHeightMm || first.heightMm;
+      State._uploadedOrigW = first._origWidthMm || first.widthMm;
+      State._uploadedOrigH = first._origHeightMm || first.heightMm;
+      if (!State.product) State.product = {};
+      State.product.width = first.widthMm;
+      State.product.height = first.heightMm;
+      if (window.state) {
+        state.sourcePageWidth = first.widthMm;
+        state.sourcePageHeight = first.heightMm;
+        if (!state.product) state.product = {};
+        state.product.width = first.widthMm;
+        state.product.height = first.heightMm;
+      }
       if (UI.inputPageWidth) UI.inputPageWidth.value = first.widthMm;
       if (UI.inputPageHeight) UI.inputPageHeight.value = first.heightMm;
       const aspectBadge = UI.productAspectBadge || document.getElementById('productAspectBadge');
@@ -1804,16 +1844,19 @@
                   <option value="0.7071">A-Series (1:1.414)</option>
                 </select>
               </div>
-              <div class="text-[11px] font-semibold text-[#e4e4e7] mb-1.5">Cropped Size (Trim)</div>
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-[11px] font-semibold text-[#e4e4e7]">Output Size (Scale)</span>
+                <button id="btnCropOutputReset" type="button" class="h-[20px] px-1.5 bg-[#27272a] hover:bg-[#3f3f46] text-[#e4e4e7] border border-[#52525b] rounded-[4px] text-[10px] font-medium transition cursor-pointer" title="Reset Output Size to 100% of cropped dimensions">100%</button>
+              </div>
               <div class="flex items-end gap-1.5">
                 <div class="unit-mm flex-1">
                   <span class="pp-field-label">Width:</span>
-                  <input type="number" id="cropResultW" step="0.1" min="5" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
+                  <input type="number" id="cropResultW" step="0.1" min="5" max="3000" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
                 </div>
-                <button id="btnLockCropAspect" type="button" class="h-[26px] w-[26px] shrink-0 flex items-center justify-center bg-[#1e1f22] hover:bg-white/[0.08] text-[#9ca3af] rounded-[4px] border border-transparent transition cursor-pointer" title="Lock Aspect Ratio (or hold Shift while dragging)">🔒</button>
+                <button id="btnLockCropAspect" type="button" class="h-[26px] w-[26px] shrink-0 flex items-center justify-center bg-[#2680eb] hover:bg-[#378ef0] text-white rounded-[4px] border border-transparent transition cursor-pointer" title="Lock Output Aspect Ratio" aria-pressed="true">🔒</button>
                 <div class="unit-mm flex-1">
                   <span class="pp-field-label">Height:</span>
-                  <input type="number" id="cropResultH" step="0.1" min="5" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
+                  <input type="number" id="cropResultH" step="0.1" min="5" max="3000" class="w-full h-[26px] bg-[#1e1f22] rounded-[4px] px-2 text-[11px] font-mono text-[#e4e4e7]">
                 </div>
               </div>
             </div>
@@ -14688,15 +14731,22 @@ setTimeout(() => {
   const elCounter = document.getElementById('cropPageCounter');
   const elAspectPreset = document.getElementById('cropAspectPreset');
   const btnLockAspect = document.getElementById('btnLockCropAspect');
-  let aspectLocked = false;
+  const btnOutputReset = document.getElementById('btnCropOutputReset');
+  let aspectLocked = false; // Crop handle aspect ratio (from Proportion/Ratio dropdown)
   let lockedRatio = 1;
+  let outputAspectLocked = true; // Output Size aspect lock (ON by default)
+  let outputCustom = false;
+  let outW_mm = 148, outH_mm = 210, outRatio = 148 / 210;
 
   function updateLockBtnUI() {
     if (!btnLockAspect) return;
-    btnLockAspect.className = aspectLocked
-      ? 'h-[26px] w-[26px] shrink-0 flex items-center justify-center bg-[#2680eb] text-white rounded-[4px] transition cursor-pointer'
+    btnLockAspect.textContent = outputAspectLocked ? '🔒' : '🔓';
+    btnLockAspect.setAttribute('aria-pressed', outputAspectLocked ? 'true' : 'false');
+    btnLockAspect.className = outputAspectLocked
+      ? 'h-[26px] w-[26px] shrink-0 flex items-center justify-center bg-[#2680eb] hover:bg-[#378ef0] text-white rounded-[4px] transition cursor-pointer'
       : 'h-[26px] w-[26px] shrink-0 flex items-center justify-center bg-[#1e1f22] hover:bg-white/[0.08] text-[#9ca3af] rounded-[4px] transition cursor-pointer';
   }
+  updateLockBtnUI();
 
   function applyTargetRatio(ratio) {
     if (!ratio || ratio <= 0) return;
@@ -14722,13 +14772,18 @@ setTimeout(() => {
 
   if (btnLockAspect) {
     btnLockAspect.addEventListener('click', () => {
-      aspectLocked = !aspectLocked;
-      if (aspectLocked) {
-        const cw = Math.max(5, baseW_mm - cropM.left - cropM.right);
-        const ch = Math.max(5, baseH_mm - cropM.top - cropM.bottom);
-        lockedRatio = cw / ch;
+      outputAspectLocked = !outputAspectLocked;
+      if (outputAspectLocked && outW_mm > 0 && outH_mm > 0) {
+        outRatio = outW_mm / outH_mm;
       }
       updateLockBtnUI();
+    });
+  }
+
+  if (btnOutputReset) {
+    btnOutputReset.addEventListener('click', () => {
+      outputCustom = false;
+      syncInputs();
     });
   }
 
@@ -14737,11 +14792,9 @@ setTimeout(() => {
       const val = e.target.value;
       if (val === 'free') {
         aspectLocked = false;
-        updateLockBtnUI();
         return;
       }
       aspectLocked = true;
-      updateLockBtnUI();
       if (val === 'orig') {
         applyTargetRatio(baseW_mm / Math.max(1, baseH_mm));
       } else {
@@ -14754,9 +14807,19 @@ setTimeout(() => {
   function syncInputs(skipEl = null) {
     const rw = Math.max(5, Math.round((baseW_mm - cropM.left - cropM.right) * 10) / 10);
     const rh = Math.max(5, Math.round((baseH_mm - cropM.top - cropM.bottom) * 10) / 10);
-    if (elW && skipEl !== elW) elW.value = rw;
-    if (elH && skipEl !== elH) elH.value = rh;
-    if (elLiveBadge) elLiveBadge.textContent = `${rw.toFixed(1)} × ${rh.toFixed(1)} mm`;
+    if (!outputCustom) {
+      outW_mm = rw;
+      outH_mm = rh;
+      outRatio = rw / Math.max(0.1, rh);
+    }
+    if (elW && skipEl !== elW) elW.value = outW_mm;
+    if (elH && skipEl !== elH) elH.value = outH_mm;
+    if (elLiveBadge) {
+      const isScaled = outputCustom && (Math.abs(outW_mm - rw) >= 0.05 || Math.abs(outH_mm - rh) >= 0.05);
+      elLiveBadge.textContent = isScaled
+        ? `${rw.toFixed(1)}×${rh.toFixed(1)} → ${outW_mm.toFixed(1)}×${outH_mm.toFixed(1)} mm`
+        : `${rw.toFixed(1)} × ${rh.toFixed(1)} mm`;
+    }
     if (elTop && skipEl !== elTop) elTop.value = Math.round(cropM.top * 10) / 10;
     if (elRight && skipEl !== elRight) elRight.value = Math.round(cropM.right * 10) / 10;
     if (elBottom && skipEl !== elBottom) elBottom.value = Math.round(cropM.bottom * 10) / 10;
@@ -14837,6 +14900,7 @@ setTimeout(() => {
     } else {
       cropM = { top: 0, right: 0, bottom: 0, left: 0 };
     }
+    outputCustom = false;
     clampMargins();
     syncInputs();
 
@@ -14945,31 +15009,33 @@ setTimeout(() => {
 
   if (elW) {
     elW.addEventListener('input', () => {
-      const valW = Math.max(5, Math.min(baseW_mm - cropM.left, parseFloat(elW.value) || 5));
-      cropM.right = Math.max(0, baseW_mm - cropM.left - valW);
-      if (aspectLocked && lockedRatio > 0) {
-        const valH = Math.max(5, Math.min(baseH_mm - cropM.top, valW / lockedRatio));
-        cropM.bottom = Math.max(0, baseH_mm - cropM.top - valH);
+      const parsed = parseFloat(elW.value);
+      if (!Number.isFinite(parsed) || parsed <= 0) return;
+      outputCustom = true;
+      outW_mm = Math.max(5, Math.min(3000, Math.round(parsed * 10) / 10));
+      if (outputAspectLocked && outRatio > 0) {
+        outH_mm = Math.max(5, Math.min(3000, Math.round((outW_mm / outRatio) * 10) / 10));
+      } else {
+        outRatio = outW_mm / Math.max(0.1, outH_mm);
       }
-      clampMargins();
       syncInputs(elW);
-      drawCropOverlay();
     });
-    elW.addEventListener('change', () => { syncInputs(); drawCropOverlay(); });
+    elW.addEventListener('change', () => { syncInputs(); });
   }
   if (elH) {
     elH.addEventListener('input', () => {
-      const valH = Math.max(5, Math.min(baseH_mm - cropM.top, parseFloat(elH.value) || 5));
-      cropM.bottom = Math.max(0, baseH_mm - cropM.top - valH);
-      if (aspectLocked && lockedRatio > 0) {
-        const valW = Math.max(5, Math.min(baseW_mm - cropM.left, valH * lockedRatio));
-        cropM.right = Math.max(0, baseW_mm - cropM.left - valW);
+      const parsed = parseFloat(elH.value);
+      if (!Number.isFinite(parsed) || parsed <= 0) return;
+      outputCustom = true;
+      outH_mm = Math.max(5, Math.min(3000, Math.round(parsed * 10) / 10));
+      if (outputAspectLocked && outRatio > 0) {
+        outW_mm = Math.max(5, Math.min(3000, Math.round((outH_mm * outRatio) * 10) / 10));
+      } else {
+        outRatio = outW_mm / Math.max(0.1, outH_mm);
       }
-      clampMargins();
       syncInputs(elH);
-      drawCropOverlay();
     });
-    elH.addEventListener('change', () => { syncInputs(); drawCropOverlay(); });
+    elH.addEventListener('change', () => { syncInputs(); });
   }
 
   [elTop, elRight, elBottom, elLeft].forEach(inp => {
@@ -15022,6 +15088,7 @@ setTimeout(() => {
 
   document.getElementById('btnResetImportCrop')?.addEventListener('click', () => {
     cropM = { top: 0, right: 0, bottom: 0, left: 0 };
+    outputCustom = false;
     syncInputs();
     drawCropOverlay();
   });
@@ -15083,21 +15150,37 @@ setTimeout(() => {
           };
         }
       }
-      const newW = Math.max(5, Math.round((pBaseW - cLeft - cRight) * 100) / 100);
-      const newH = Math.max(5, Math.round((pBaseH - cTop - cBottom) * 100) / 100);
-      p.width = newW;
-      p.height = newH;
-      p.widthMm = newW;
-      p.heightMm = newH;
-      p.aspectRatio = newW / Math.max(0.1, newH);
+      const croppedW = Math.max(5, Math.round((pBaseW - cLeft - cRight) * 100) / 100);
+      const croppedH = Math.max(5, Math.round((pBaseH - cTop - cBottom) * 100) / 100);
+      p._origWidthMm = croppedW;
+      p._origHeightMm = croppedH;
+      const finalW = outputCustom ? Math.max(5, Math.round(outW_mm * 100) / 100) : croppedW;
+      const finalH = outputCustom ? Math.max(5, Math.round(outH_mm * 100) / 100) : croppedH;
+      p.width = finalW;
+      p.height = finalH;
+      p.widthMm = finalW;
+      p.heightMm = finalH;
+      p.aspectRatio = finalW / Math.max(0.1, finalH);
     });
 
     const first = pages[0];
     if (first) {
       State.sourcePageWidth = first.widthMm;
       State.sourcePageHeight = first.heightMm;
-      State.originalPageWidth = first.widthMm;
-      State.originalPageHeight = first.heightMm;
+      State.originalPageWidth = first._origWidthMm || first.widthMm;
+      State.originalPageHeight = first._origHeightMm || first.heightMm;
+      State._uploadedOrigW = first._origWidthMm || first.widthMm;
+      State._uploadedOrigH = first._origHeightMm || first.heightMm;
+      if (!State.product) State.product = {};
+      State.product.width = first.widthMm;
+      State.product.height = first.heightMm;
+      if (window.state) {
+        state.sourcePageWidth = first.widthMm;
+        state.sourcePageHeight = first.heightMm;
+        if (!state.product) state.product = {};
+        state.product.width = first.widthMm;
+        state.product.height = first.heightMm;
+      }
       if (UI.inputPageWidth) UI.inputPageWidth.value = first.widthMm;
       if (UI.inputPageHeight) UI.inputPageHeight.value = first.heightMm;
       const aspectBadge = UI.productAspectBadge || document.getElementById('productAspectBadge');
